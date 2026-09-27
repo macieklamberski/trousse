@@ -24,21 +24,46 @@ export const getPathSegments = (value: string | URL): Array<string> => {
   return parseUrl(value)?.pathname.split('/').filter(Boolean) ?? []
 }
 
-export const isHostOf = (url: string | URL, hosts: string | ReadonlyArray<string>): boolean => {
+// A fully qualified `example.com.` ends in a dot that no domain pattern carries.
+const getHostname = (url: string | URL): string | undefined => {
   const hostname = parseUrl(url)?.hostname
+
+  if (!hostname) {
+    return
+  }
+
+  return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
+}
+
+const nonAsciiRegex = /[\u0080-\uffff]/
+
+// URL.hostname holds an internationalized domain in punycode, so a domain pattern written in
+// Unicode, like `bücher.de`, goes through the same conversion before it is compared.
+const toAsciiDomain = (domain: string): string => {
+  if (!nonAsciiRegex.test(domain)) {
+    return domain
+  }
+
+  return parseUrl(`http://${domain}`)?.hostname ?? domain
+}
+
+export const isHostOf = (url: string | URL, hosts: string | ReadonlyArray<string>): boolean => {
+  const hostname = getHostname(url)
 
   if (!hostname) {
     return false
   }
 
-  return isAnyOf(hostname, hosts)
+  const list = typeof hosts === 'string' ? [hosts] : hosts
+
+  return isAnyOf(hostname, list.map(toAsciiDomain))
 }
 
 export const isSubdomainOf = (
   url: string | URL,
   domains: string | ReadonlyArray<string>,
 ): boolean => {
-  const hostname = parseUrl(url)?.hostname
+  const hostname = getHostname(url)
 
   if (!hostname) {
     return false
@@ -48,7 +73,7 @@ export const isSubdomainOf = (
 
   return endsWithAnyOf(
     hostname,
-    list.map((domain) => `.${domain}`),
+    list.map((domain) => `.${toAsciiDomain(domain)}`),
   )
 }
 
@@ -76,7 +101,7 @@ export const getSubdomain = (
   url: string | URL,
   domains: string | ReadonlyArray<string>,
 ): string | undefined => {
-  const hostname = parseUrl(url)?.hostname.toLowerCase()
+  const hostname = getHostname(url)?.toLowerCase()
 
   if (!hostname) {
     return
@@ -85,7 +110,7 @@ export const getSubdomain = (
   const list = typeof domains === 'string' ? [domains] : domains
 
   for (const domain of list) {
-    const suffix = `.${domain.toLowerCase()}`
+    const suffix = `.${toAsciiDomain(domain).toLowerCase()}`
 
     if (hostname.endsWith(suffix) && hostname.length > suffix.length) {
       return hostname.slice(0, -suffix.length)
@@ -348,8 +373,12 @@ export const upgradeProtocol = (url: string, protocol: 'http' | 'https' = 'https
 // Resolves a URL by converting feed protocols, resolving relative URLs, and ensuring it's a valid
 // HTTP(S) URL.
 export const resolveUrl = (url: string, base?: string): string | undefined => {
+  // The URL parser strips surrounding spaces itself, but the repair steps below match from the
+  // start of the string, so a leading space would stop them.
+  const trimmedUrl = url.trim()
+
   // Fragment-only URLs can only be resolved against a base URL.
-  if (url.startsWith('#') && !base) {
+  if (trimmedUrl.startsWith('#') && !base) {
     return
   }
 
@@ -359,7 +388,7 @@ export const resolveUrl = (url: string, base?: string): string | undefined => {
   // URLs in XML/HTML are often entity-encoded (e.g., &amp; for &). Strict decoding only expands
   // entities with a trailing semicolon, so a query parameter whose name matches an entity (e.g.
   // `?id=1&copy=2`) is left intact instead of being mangled into `?id=1©=2`.
-  resolvedUrl = url.includes('&') ? decodeHTMLStrict(url) : url
+  resolvedUrl = trimmedUrl.includes('&') ? decodeHTMLStrict(trimmedUrl) : trimmedUrl
 
   // Step 2: Convert feed-related protocols.
   resolvedUrl = resolveFeedProtocol(resolvedUrl)
@@ -587,7 +616,7 @@ const genericSecondLevels = [
 // The name a site owner registered, plus its public suffix, so every subdomain of a hosting
 // platform resolves to one name. Never returns more labels than the host it came from.
 export const getRegistrableDomain = (url: string | URL): string | undefined => {
-  const hostname = parseUrl(url)?.hostname
+  const hostname = getHostname(url)
 
   if (!hostname) {
     return
@@ -597,12 +626,10 @@ export const getRegistrableDomain = (url: string | URL): string | undefined => {
     return hostname
   }
 
-  // A fully qualified `example.com.` ends in an empty label, which would shift the slice.
-  const trimmedHostname = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
-  const parts = trimmedHostname.split('.')
+  const parts = hostname.split('.')
 
   if (parts.length <= 2) {
-    return trimmedHostname
+    return hostname
   }
 
   const [secondLevel, topLevel] = parts.slice(-2)
