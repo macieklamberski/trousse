@@ -9,6 +9,12 @@ export const parseUrl = (value: string | URL, base?: string | URL): URL | undefi
     return value
   }
 
+  // URL.parse returns null for invalid input, which skips the cost of a thrown error. Node 18 and
+  // 20 lack it, so the constructor stays as the fallback.
+  if (URL.parse) {
+    return URL.parse(value, base) ?? undefined
+  }
+
   try {
     return new URL(value, base)
   } catch {}
@@ -99,9 +105,10 @@ export const decodeSegment = (segment: string | undefined): string | undefined =
   } catch {}
 }
 
-const strippedParamsCache = new WeakMap<Array<string>, Set<string>>()
+// Keyed by the array itself, so an array changed after its first use keeps its old set.
+const strippedParamsCache = new WeakMap<ReadonlyArray<string>, Set<string>>()
 
-const getStrippedParamsSet = (params: Array<string>): Set<string> => {
+const getStrippedParamsSet = (params: ReadonlyArray<string>): Set<string> => {
   let cached = strippedParamsCache.get(params)
 
   if (!cached) {
@@ -141,17 +148,22 @@ const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 // hostname. A run of dots alone is a label boundary, so the host `tp.media` is not `tp://media`.
 const schemeSeparator = String.raw`\.*[:\s=\\/][:\s=.\\/]*`
 
+// After the leading scheme a lone `/` is a path separator, not a typo, so the relative path
+// `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
+const leadingSchemeSeparator = String.raw`\.*(?::[:\s=.\\/]*|[\s=\\/][:\s=.\\/]+)`
+
 // Doubled/nested protocol pattern - captures the INNER protocol which takes precedence.
-// Matches: http:http://, https:https://, http://https//, htp://ttps://, etc.
+// Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
+// followed by `:` and a digit is a host with a port, as in `http://tps:8080`, so it is skipped.
 const doubledProtocolRegex = new RegExp(
-  String.raw`^\/?[htps]{2,7}${schemeSeparator}([htps]{2,7})${schemeSeparator}[.,:/]*(www[./]+)?`,
+  String.raw`^\/?[htps]{2,7}${leadingSchemeSeparator}([htps]{2,7})(?!:\d)${schemeSeparator}[.,:/]*(www[./]+)?`,
   'i',
 )
 
 // Single malformed protocol pattern - for typos, wrong separators, etc. Must start with h (or /h)
 // to be HTTP-like. Allows colons within letters (http:s//).
 const singleMalformedRegex = new RegExp(
-  String.raw`^\/?(?:h[htps():]{1,10}|t{1,2}ps?)${schemeSeparator}[.,:/]*(www[./]+)?`,
+  String.raw`^\/?(?:h[htps():]{1,10}|t{1,2}ps?)${leadingSchemeSeparator}[.,:/]*(www[./]+)?`,
   'i',
 )
 
@@ -258,6 +270,11 @@ export const resolveFeedProtocol = (url: string, protocol: 'http' | 'https' = 'h
 // - example.com/feed → https://example.com/feed
 // - /path/to/feed → /path/to/feed (unchanged, relative path)
 export const addMissingProtocol = (url: string, protocol: 'http' | 'https' = 'https'): string => {
+  // A bracketed IPv6 host holds colons, which the scheme check below would read as a scheme.
+  if (url.startsWith('[')) {
+    return parseUrl(`${protocol}://${url}`) ? `${protocol}://${url}` : url
+  }
+
   // Skip if URL already has a real protocol. No registered IANA scheme contains a dot or slash, so
   // "example.com:8080" won't false-positive as a scheme.
   const colonIndex = url.indexOf(':')
@@ -400,8 +417,8 @@ const decodeAndNormalizeEncoding = (value: string): string => {
   })
 }
 
-// Applies the form-urlencoded rules for a key by hand. `new URLSearchParams(pair)` gives the same
-// answer, but costs about 0.23µs more per pair for building a whole parser around one string.
+// Applies the form-urlencoded rules for a key by hand. `new URLSearchParams(pair)` turns a
+// malformed escape like `%E0` into U+FFFD, which would sort distinct malformed keys as one.
 const decodeQueryKey = (pair: string): string => {
   const key = pair.split('=')[0].replace(plusRegex, ' ')
 
@@ -429,7 +446,7 @@ const compareQueryPairs = (a: string, b: string): number => {
 }
 
 // Lowercases the literal characters of a pair while leaving percent escapes alone, so the raw
-// encoding survives. Escapes keep their uppercase hex, which normalizeEncoding expects.
+// encoding survives, hex case included.
 const lowercaseQueryPair = (pair: string): string => {
   return pair.replace(percentEscapeOrLettersRegex, (match) => {
     return match.startsWith('%') ? match : match.toLowerCase()
@@ -438,13 +455,9 @@ const lowercaseQueryPair = (pair: string): string => {
 
 export const normalizeUrl = (url: string, options: NormalizeOptions): string => {
   try {
-    const parsed = new URL(url)
-
-    // Unicode normalization.
-    if (options.normalizeUnicode) {
-      parsed.hostname = parsed.hostname.normalize('NFC')
-      parsed.pathname = parsed.pathname.normalize('NFC')
-    }
+    // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
+    // so NFC only has an effect on the raw string.
+    const parsed = new URL(options.normalizeUnicode ? url.normalize('NFC') : url)
 
     // Strip authentication.
     if (options.stripAuthentication) {
@@ -522,7 +535,7 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
     }
 
     // Remove empty query string.
-    if (options.stripEmptyQuery && parsed.href.endsWith('?')) {
+    if (options.stripEmptyQuery && parsed.search === '') {
       parsed.search = ''
     }
 
@@ -584,10 +597,12 @@ export const getRegistrableDomain = (url: string | URL): string | undefined => {
     return hostname
   }
 
-  const parts = hostname.split('.')
+  // A fully qualified `example.com.` ends in an empty label, which would shift the slice.
+  const trimmedHostname = hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
+  const parts = trimmedHostname.split('.')
 
   if (parts.length <= 2) {
-    return hostname
+    return trimmedHostname
   }
 
   const [secondLevel, topLevel] = parts.slice(-2)

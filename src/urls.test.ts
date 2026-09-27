@@ -67,6 +67,18 @@ describe('parseUrl', () => {
   it('should return undefined for a relative URL without a base', () => {
     expect(parseUrl('/feed.xml')).toBeUndefined()
   })
+
+  it('should fall back to the constructor when URL.parse is missing', () => {
+    const nativeParse = URL.parse
+    Object.defineProperty(URL, 'parse', { value: undefined, configurable: true })
+
+    try {
+      expect(parseUrl('https://example.com/path')?.hostname).toBe('example.com')
+      expect(parseUrl('not a url')).toBeUndefined()
+    } finally {
+      Object.defineProperty(URL, 'parse', { value: nativeParse, configurable: true })
+    }
+  })
 })
 
 describe('getPathSegments', () => {
@@ -751,6 +763,35 @@ describe('fixMalformedProtocol', () => {
     },
   )
 
+  const protocolLikePathUrls: Array<string> = [
+    '/hp/support',
+    '/tp/feed.xml',
+    '/http/feed.xml',
+    'tps/x.xml',
+    'hh/x.xml',
+    '/tps/tps/feed',
+  ]
+
+  it.each(protocolLikePathUrls)(
+    'should not mistake a relative path segment for a protocol (%s)',
+    (value) => {
+      expect(fixMalformedProtocol(value)).toBe(value)
+    },
+  )
+
+  const protocolLikePortHostUrls: Array<string> = [
+    'http://tps:8080/feed',
+    'http://php:8080/feed',
+    'http://sh:8080/feed',
+  ]
+
+  it.each(protocolLikePortHostUrls)(
+    'should not mistake a host with a port for a doubled protocol (%s)',
+    (value) => {
+      expect(fixMalformedProtocol(value)).toBe(value)
+    },
+  )
+
   const nonHttpUrls: Array<string> = [
     'ftp://example.com/file',
     'mailto:user@example.com',
@@ -783,6 +824,19 @@ describe('fixMalformedProtocol', () => {
 })
 
 describe('addMissingProtocol', () => {
+  it('should add protocol to a bare IPv6 host', () => {
+    const value = '[::1]:8080/feed'
+    const expected = 'https://[::1]:8080/feed'
+
+    expect(addMissingProtocol(value)).toBe(expected)
+  })
+
+  it('should leave an invalid bracketed host unchanged', () => {
+    const value = '[not-ipv6]/feed'
+
+    expect(addMissingProtocol(value)).toBe(value)
+  })
+
   describe('protocol-relative URLs', () => {
     const values = [
       { value: '//example.com/feed', expected: 'https://example.com/feed' },
@@ -1032,6 +1086,14 @@ describe('upgradeProtocol', () => {
 })
 
 describe('resolveUrl', () => {
+  it('should resolve a relative path whose first segment looks like a protocol', () => {
+    const value = '/hp/support'
+    const base = 'https://example.com/'
+    const expected = 'https://example.com/hp/support'
+
+    expect(resolveUrl(value, base)).toBe(expected)
+  })
+
   describe('HTML entity decoding', () => {
     it('should decode &amp; to &', () => {
       const value = 'https://example.com/feed?a=1&amp;b=2'
@@ -1849,6 +1911,15 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, options)).toBe(expected)
     })
 
+    it('should accept a readonly array of stripped params', () => {
+      const value = 'https://example.com/feed?custom=1&keep=2'
+      const stripQueryParams = ['custom'] as const
+      const options = { ...defaultOptions, stripQueryParams }
+      const expected = 'example.com/feed?keep=2'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
     it('should strip uppercase tracking parameters', () => {
       const value = 'https://example.com/feed?UTM_SOURCE=twitter&FBCLID=abc&id=123'
       const options = { ...defaultOptions, stripQueryParams: ['utm_source', 'fbclid'] }
@@ -1947,6 +2018,14 @@ describe('normalizeUrl', () => {
       const value = 'https://example.com/feed?'
       const options = { ...defaultOptions, sortQueryParams: false }
       const expected = 'example.com/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should remove empty query string followed by a fragment', () => {
+      const value = 'https://example.com/feed?#top'
+      const options = { ...defaultOptions, stripHash: false }
+      const expected = 'example.com/feed#top'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
@@ -2073,16 +2152,23 @@ describe('normalizeUrl', () => {
     })
 
     it('should normalize unicode in pathname by default', () => {
-      const value = 'https://example.com/caf\u00e9'
+      const value = 'https://example.com/cafe\u0301'
       const expected = 'example.com/caf%C3%A9'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
+    it('should normalize unicode in query by default', () => {
+      const value = 'https://example.com/feed?q=cafe\u0301'
+      const expected = 'example.com/feed?q=caf%C3%A9'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
     it('should skip unicode normalization when normalizeUnicode is false', () => {
-      const value = 'https://example.com/caf\u00e9'
+      const value = 'https://example.com/cafe\u0301'
       const options = { ...defaultOptions, normalizeUnicode: false }
-      const expected = 'example.com/caf%C3%A9'
+      const expected = 'example.com/cafe%CC%81'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
@@ -2372,6 +2458,11 @@ describe('getRegistrableDomain', () => {
   it('should return an IP address unchanged', () => {
     expect(getRegistrableDomain('https://146.75.121.140/feed')).toBe('146.75.121.140')
     expect(getRegistrableDomain('https://[2606:4700::1111]/feed')).toBe('[2606:4700::1111]')
+  })
+
+  it('should drop the trailing dot of a fully qualified host', () => {
+    expect(getRegistrableDomain('https://www.example.com./feed')).toBe('example.com')
+    expect(getRegistrableDomain('https://example.com./feed')).toBe('example.com')
   })
 
   it('should return a single-label host unchanged', () => {
