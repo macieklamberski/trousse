@@ -122,17 +122,10 @@ const toLowerDomain = (domain: string): string => {
   return lowerDomain
 }
 
-// Whether the hostname, lowercased by the caller once per call, ends in `.${domain}`. The dot is
-// checked by position and the suffix compared through a parser that keeps it, so neither string is
-// built or lowercased again per entry. An empty domain leaves only the dot.
-const endsWithDomain = (lowerHostname: string, domain: string): boolean => {
-  const lowerDomain = domain.toLowerCase()
-
-  if (lowerHostname.at(-lowerDomain.length - 1) !== '.') {
-    return false
-  }
-
-  return !lowerDomain || isAnyOf(lowerHostname.slice(-lowerDomain.length), lowerDomain, keepValue)
+// Whether the hostname ends in `.${domain}`, both lowercased by the caller. An empty domain leaves
+// only the dot.
+const endsWithDomain = (lowerHostname: string, lowerDomain: string): boolean => {
+  return lowerHostname.at(-lowerDomain.length - 1) === '.' && lowerHostname.endsWith(lowerDomain)
 }
 
 // A RegExp entry is tested against the whole hostname, as isAnyOf tests it, so anchor it to match
