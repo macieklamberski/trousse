@@ -1,7 +1,7 @@
 import { isNonEmptyString, isNullish, isString } from './is.js'
 import type { Pattern, TrimOptions, TrimPredicate } from './types.js'
 
-export { blankCharacterClass } from './internal/blank.js'
+export { blankCharacterClass, stripBlankEdges } from './internal/blank.js'
 
 export const toPatternList = (
   patterns: Pattern | ReadonlyArray<Pattern>,

@@ -1,29 +1,19 @@
-import { blankCharacterClass } from './internal.js'
-import { isString } from './is.js'
+import { isNonEmptyString, isString } from './is.js'
 
-// String#trim strips every blank character except U+0085, so the edges are stripped with the
-// blank set and a string trimString empties is one isNonEmptyString rejects.
-const blankCharRegex = new RegExp(blankCharacterClass, 'u')
-
+// String#trim strips every blank character except U+0085, and that one is kept on purpose. An
+// edge U+0085 is almost always the last byte of a mis-decoded UTF-8 character, such as ✅ (E2 9C
+// 85) read as Latin-1, and stripping it leaves the text unrecoverable. A string of only blank
+// characters, U+0085 included, is still one isNonEmptyString rejects.
 export const trimString = (value: unknown): string | undefined => {
   if (!isString(value)) {
     return
   }
 
-  let start = 0
-  let end = value.length
+  const trimmed = value.trim()
 
-  while (start < end && blankCharRegex.test(value.charAt(start))) {
-    start++
-  }
-
-  while (end > start && blankCharRegex.test(value.charAt(end - 1))) {
-    end--
-  }
-
-  if (start === end) {
+  if (!isNonEmptyString(trimmed)) {
     return
   }
 
-  return value.slice(start, end)
+  return trimmed
 }
