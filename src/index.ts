@@ -53,6 +53,7 @@ export {
   anyWordMatchesAnyOf,
   endsWithAnyOf,
   escapeRegex,
+  execOn,
   getAnyOf,
   includesAnyOf,
   isAnyOf,
