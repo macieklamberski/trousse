@@ -1,9 +1,8 @@
 import { decodeHTMLStrict } from 'entities'
-import { toPatternList } from './internal.js'
+import { stripBlankEdges, toPatternList } from './internal.js'
 import { isFunction, isNullish, isString } from './is.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
-import { trimString } from './strings.js'
 import type {
   HostPattern,
   NormalizeOptions,
@@ -1277,9 +1276,9 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
 // response URL or a Location header, goes through parseUrl instead.
 export const resolveUrl = (url: string, base?: string): string | undefined => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
-  // first. `trimString` also strips NBSP, U+FEFF and U+0085, which the URL parser keeps as part
-  // of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
-  const trimmedUrl = trimString(url)
+  // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
+  // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
+  const trimmedUrl = stripBlankEdges(url)
 
   // An empty href would resolve to the base itself.
   if (!trimmedUrl) {
