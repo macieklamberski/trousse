@@ -3,7 +3,6 @@ import {
   anyWordMatchesAnyOf,
   endsWithAnyOf,
   escapeRegex,
-  foldText,
   getAnyOf,
   includesAnyOf,
   isAnyOf,
@@ -19,35 +18,6 @@ const normalizeMimeType = (type: string): string => {
 const lowercase = (text: string): string => {
   return text.toLowerCase()
 }
-
-describe('foldText', () => {
-  it('should trim and lowercase the value', () => {
-    const value = '  Application/RSS+XML\t'
-    const expected = 'application/rss+xml'
-
-    expect(foldText(value)).toBe(expected)
-  })
-
-  it('should trim U+0085 around the value', () => {
-    const value = '\u0085Feed\u0085'
-    const expected = 'feed'
-
-    expect(foldText(value)).toBe(expected)
-  })
-
-  it('should return an empty string for a whitespace-only value', () => {
-    const value = ' \u0085 '
-    const expected = ''
-
-    expect(foldText(value)).toBe(expected)
-  })
-
-  it('should return an empty string for an empty value', () => {
-    const value = ''
-
-    expect(foldText(value)).toBe(value)
-  })
-})
 
 describe('isAnyOf', () => {
   it('should return true when value exactly matches one of the patterns', () => {
@@ -288,6 +258,20 @@ describe('isLooseMatch', () => {
   it('should return true for values differing only in surrounding whitespace', () => {
     const value = ' webcomic '
     const other = 'webcomic'
+
+    expect(isLooseMatch(value, other)).toBe(true)
+  })
+
+  it('should return true for values differing only in surrounding U+0085', () => {
+    const value = '\u0085webcomic\u0085'
+    const other = 'webcomic'
+
+    expect(isLooseMatch(value, other)).toBe(true)
+  })
+
+  it('should return true for a whitespace-only value and an empty value', () => {
+    const value = ' \u0085 '
+    const other = ''
 
     expect(isLooseMatch(value, other)).toBe(true)
   })

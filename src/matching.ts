@@ -12,7 +12,7 @@ const regexEscapableCharsRegex = /[.*+?^${}()|[\]\\/&!#%,:;<=>@`~-]/g
 // The default parser of the matchers: trims every blank character, U+0085 included, then
 // lowercases with toLowerCase, wider than ASCII case-insensitive, so the Kelvin sign matches `k`.
 // See: https://infra.spec.whatwg.org/#ascii-case-insensitive.
-export const foldText = (value: string): string => {
+const foldText = (value: string): string => {
   return (trimString(value) ?? '').toLowerCase()
 }
 
@@ -59,7 +59,9 @@ export const escapeRegex = (value: string): string => {
   })
 }
 
-// The parser, foldText by default, folds the value and every string pattern alike.
+// The parser, foldText by default, folds the value and every string pattern alike. Exact
+// whitespace takes a custom parser and a whole word anyWordMatchesAnyOf or a regex, never a
+// space-padded pattern.
 export const isAnyOf = (
   value: Nullish<string>,
   patterns: Pattern | ReadonlyArray<Pattern>,
@@ -105,8 +107,9 @@ export const isLooseMatch = (value: Nullish<string>, other: Nullish<string>): bo
 /** @deprecated Use `isLooseMatch` instead. */
 export const isSameText = isLooseMatch
 
-// Returns the list entry the value matches, so a caller can emit the entry's own spelling. The
-// parser, foldText by default, folds the value and every entry alike.
+// Returns the entry the value matches, in the entry's own spelling. The parser, foldText by
+// default, folds the value and every entry alike. Exact whitespace takes a custom parser, never a
+// space-padded entry.
 export const getAnyOf = <T extends string>(
   value: Nullish<string>,
   patterns: ReadonlyArray<T>,
@@ -121,8 +124,9 @@ export const getAnyOf = <T extends string>(
   return patterns.find((pattern) => parsedValue === parser(pattern))
 }
 
-// The parser, foldText by default, folds the value and every string pattern alike. A pattern the
-// parser empties matches nothing.
+// The parser, foldText by default, folds the value and every string pattern alike, and a pattern
+// it empties matches nothing. Exact whitespace takes a custom parser and a whole word
+// anyWordMatchesAnyOf or a regex, never a space-padded pattern.
 export const includesAnyOf = (
   value: Nullish<string>,
   patterns: Pattern | ReadonlyArray<Pattern>,
@@ -153,8 +157,9 @@ export const includesAnyOf = (
   return false
 }
 
-// The parser, foldText by default, folds the value and every string pattern alike. A pattern the
-// parser empties matches nothing.
+// The parser, foldText by default, folds the value and every string pattern alike, and a pattern
+// it empties matches nothing. Exact whitespace takes a custom parser and a whole word
+// anyWordMatchesAnyOf or a regex, never a space-padded pattern.
 export const startsWithAnyOf = (
   value: Nullish<string>,
   patterns: Pattern | ReadonlyArray<Pattern>,
@@ -185,8 +190,9 @@ export const startsWithAnyOf = (
   return false
 }
 
-// The parser, foldText by default, folds the value and every string pattern alike. A pattern the
-// parser empties matches nothing.
+// The parser, foldText by default, folds the value and every string pattern alike, and a pattern
+// it empties matches nothing. Exact whitespace takes a custom parser and a whole word
+// anyWordMatchesAnyOf or a regex, never a space-padded pattern.
 export const endsWithAnyOf = (
   value: Nullish<string>,
   patterns: Pattern | ReadonlyArray<Pattern>,
@@ -218,7 +224,8 @@ export const endsWithAnyOf = (
 }
 
 // The parser, foldText by default, folds every whitespace-separated word and every string pattern
-// alike. A pattern the parser empties matches nothing.
+// alike, and a pattern it empties matches nothing. Exact whitespace takes a custom parser, never a
+// space-padded pattern.
 export const anyWordMatchesAnyOf = (
   value: string,
   patterns: ReadonlyArray<Pattern>,
