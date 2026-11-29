@@ -319,7 +319,7 @@ const escapeRunRegex = /(?:%[0-9A-Fa-f]{2})+/g
 
 // The byte count of the UTF-8 sequence a lead byte starts, or 0 for a byte no sequence starts with.
 // See: https://www.rfc-editor.org/rfc/rfc3629#section-4.
-const getSequenceLength = (byte: number): number => {
+export const getSequenceLength = (byte: number): number => {
   if (byte < 0x80) {
     return 1
   }
@@ -376,6 +376,25 @@ export const decodePercent = (value: string): string => {
   return value.replace(escapeRunRegex, decodeEscapeRun)
 }
 
+// The escape of a character below U+0100 as one byte, as `%09` for a tab or `%2A` for `*`.
+export const toPercentEscape = (character: string): string => {
+  return `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+}
+
+const decodePathSegment = (segment: string): string => {
+  return decodePercent(segment).replaceAll('%', '%25').replaceAll('/', '%2F')
+}
+
+// A path decoded segment by segment, so `%40` and `@` compare equal. A decoded `%` and `/` are
+// written back as `%25` and `%2F`, so `%252F` stays apart from `%2F` and no segment splits.
+export const decodePath = (path: string): string => {
+  if (!path.includes('%')) {
+    return path
+  }
+
+  return path.split('/').map(decodePathSegment).join('/')
+}
+
 // Decode base64 into the raw binary string (one character per byte). `atob` drops whitespace, so a
 // space a feed left in the value is skipped. A caller reading the value from a query keeps a raw
 // `+` as written, since a form decoder turns it into a space this cannot tell from whitespace.
@@ -420,7 +439,7 @@ export const decodeBase64 = (value: string): string | undefined => {
       continue
     }
 
-    encoded += `%${byte.toString(16).toUpperCase().padStart(2, '0')}`
+    encoded += toPercentEscape(binary[index])
   }
 
   return decodePercent(encoded)

@@ -10,6 +10,7 @@ import {
   decodeBase64Binary,
   decodeBase64Url,
   decodeBase64UrlBinary,
+  decodePath,
   decodePercent,
   decodeSegment,
   encodePathSegment,
@@ -27,6 +28,7 @@ import {
   getQueryParams,
   getQueryParamValues,
   getRegistrableDomain,
+  getSequenceLength,
   getSubdomain,
   hasFragmentParam,
   hasQueryParam,
@@ -46,6 +48,7 @@ import {
   resolveUrl,
   stripUrlIgnorableChars,
   stripWww,
+  toPercentEscape,
   trimUrlValues,
   upgradeScheme,
 } from './urls.js'
@@ -930,6 +933,84 @@ describe('decodePercent', () => {
 
   it('should return a value without escapes unchanged', () => {
     expect(decodePercent('photography')).toBe('photography')
+  })
+})
+
+describe('getSequenceLength', () => {
+  it('should return 1 for an ASCII byte', () => {
+    expect(getSequenceLength(0x41)).toBe(1)
+  })
+
+  it('should return 2 for a lead byte of a two-byte sequence', () => {
+    expect(getSequenceLength(0xc3)).toBe(2)
+  })
+
+  it('should return 3 for a lead byte of a three-byte sequence', () => {
+    expect(getSequenceLength(0xe0)).toBe(3)
+  })
+
+  it('should return 4 for a lead byte of a four-byte sequence', () => {
+    expect(getSequenceLength(0xf0)).toBe(4)
+  })
+
+  it('should return 0 for a continuation byte', () => {
+    expect(getSequenceLength(0x80)).toBe(0)
+  })
+
+  it('should return 0 for a lead byte only an overlong encoding starts with', () => {
+    expect(getSequenceLength(0xc0)).toBe(0)
+  })
+
+  it('should return 0 for a lead byte past U+10FFFF', () => {
+    expect(getSequenceLength(0xf5)).toBe(0)
+  })
+})
+
+describe('toPercentEscape', () => {
+  it('should escape a character in uppercase hex', () => {
+    expect(toPercentEscape('*')).toBe('%2A')
+  })
+
+  it('should pad a character below U+0010 to two digits', () => {
+    expect(toPercentEscape('\t')).toBe('%09')
+  })
+
+  it('should escape a byte of a binary string', () => {
+    expect(toPercentEscape('\xe9')).toBe('%E9')
+  })
+})
+
+describe('decodePath', () => {
+  it('should decode each segment of a path', () => {
+    const value = '/user/%40alice/caf%C3%A9'
+    const expected = '/user/@alice/café'
+
+    expect(decodePath(value)).toBe(expected)
+  })
+
+  it('should keep an encoded slash inside its segment', () => {
+    const value = '/tag/a%2Fb'
+
+    expect(decodePath(value)).toBe(value)
+  })
+
+  it('should keep an encoded percent sign apart from an encoded slash', () => {
+    const value = '/tag/a%252Fb'
+
+    expect(decodePath(value)).toBe(value)
+  })
+
+  it('should write the percent sign of a malformed escape as %25', () => {
+    const value = '/tag/%E0%A4/100%off'
+    const expected = '/tag/%25E0%25A4/100%25off'
+
+    expect(decodePath(value)).toBe(expected)
+  })
+
+  it('should return a path without escapes unchanged', () => {
+    const value = '/blog/feed/'
+
+    expect(decodePath(value)).toBe(value)
   })
 })
 
