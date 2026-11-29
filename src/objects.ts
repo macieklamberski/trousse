@@ -68,7 +68,11 @@ export const trimObject: TrimObject = <T extends Record<string, unknown>>(
   object: T,
   options: TrimOptions | TrimPredicate = {},
 ): AnyOf<T> | undefined => {
-  const keep = createTrimPredicate(isFunction(options) ? { keep: options } : options, isPresent)
+  const trimOptions = isFunction(options) ? { keep: options } : options
+
+  // With the default options the predicate is isPresent alone, which saves a closure per call.
+  const keep =
+    trimOptions.keep || trimOptions.blank ? createTrimPredicate(trimOptions, isPresent) : isPresent
 
   let hasKept = false
   let hasDropped = false

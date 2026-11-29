@@ -11,7 +11,8 @@ export const trimArray = <T>(
   array: Array<Nullish<T>>,
   options: TrimOptions = {},
 ): Array<T> | undefined => {
-  const keep = createTrimPredicate(options, isFilled)
+  // The loop drops null and undefined itself, so with the default options isFilled is enough.
+  const keep = options.keep || options.blank ? createTrimPredicate(options, isFilled) : isFilled
   const result: Array<T> = []
 
   for (const item of array) {
