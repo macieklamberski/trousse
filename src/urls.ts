@@ -788,7 +788,6 @@ const httpsSchemeRegex = /^https:\/\//i
 
 // A run after `scheme:` or `scheme%3A` belongs to a url carried in the path, `/web/{ts}/https://…`.
 const repeatedSlashesRegex = /(?<!:|%3a)\/{2,}/gi
-const pathSlashRunRegex = /^https?:\/\/[^/?#]+(?=\/)[^?#]*\/\//i
 
 const leadingWhitespaceChars = [' ', '\t', '\n']
 const httpsLetter = 's'
@@ -1455,16 +1454,6 @@ const lowercaseQueryPair = (pair: string): string => {
 // may answer differently, or one no URL parser reads back the same.
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-6.
 export const normalizeUrl = (url: string, options: NormalizeOptions): string => {
-  const isCollapseOnly =
-    options.collapseSlashes &&
-    Object.entries(options).every(([key, value]) => key === 'collapseSlashes' || !value)
-
-  // Collapsing alone rewrites only an http(s) url with a run of slashes in its path, and every
-  // other url stays as written.
-  if (isCollapseOnly && !pathSlashRunRegex.test(url)) {
-    return url
-  }
-
   // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
   // so NFC only has an effect on the raw string.
   const parsed = parseUrl(options.normalizeUnicode ? url.normalize('NFC') : url)
