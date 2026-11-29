@@ -2,6 +2,7 @@ import { decodeHTMLStrict } from 'entities'
 import { toPatternList } from './internal.js'
 import { isFunction, isNullish, isString } from './is.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
+import { setKey } from './objects.js'
 import { trimString } from './strings.js'
 import type {
   HostPattern,
@@ -605,7 +606,7 @@ const readParams = (
     const value = readParamValues(params, name, options)[0]
 
     if (value !== undefined) {
-      picked[name] = value
+      setKey(picked, name, value)
     }
   }
 

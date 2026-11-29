@@ -1508,6 +1508,14 @@ describe('getQueryParams', () => {
     expect(getQueryParams(value, ['t'])).toEqual(expected)
   })
 
+  it('should keep a __proto__ name as an own key', () => {
+    const value = '__proto__=30'
+    const expected: Array<[string, string]> = [['__proto__', '30']]
+    const params = getQueryParams(value, ['__proto__'])
+
+    expect(Object.entries(params)).toEqual(expected)
+  })
+
   it('should trim each value', () => {
     const value = new URLSearchParams('t=%2030%20')
     const expected = { t: '30' }
