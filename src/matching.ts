@@ -58,6 +58,18 @@ export const escapeRegex = (value: string): string => {
   })
 }
 
+// Returns the regex's match on a value that may be missing, and undefined when it is missing or
+// does not match. A global or sticky regex starts from the beginning of the value.
+export const execOn = (regex: RegExp, value: Nullish<string>): RegExpExecArray | undefined => {
+  if (isNullish(value)) {
+    return
+  }
+
+  regex.lastIndex = 0
+
+  return regex.exec(value) ?? undefined
+}
+
 // The parser, foldText by default, folds the value and every string pattern alike. Exact
 // whitespace takes a custom parser and a whole word anyWordMatchesAnyOf or a regex, never a
 // space-padded pattern.

@@ -3,6 +3,7 @@ import {
   anyWordMatchesAnyOf,
   endsWithAnyOf,
   escapeRegex,
+  execOn,
   getAnyOf,
   includesAnyOf,
   isAnyOf,
@@ -10,6 +11,10 @@ import {
   isSameText,
   startsWithAnyOf,
 } from './matching.js'
+
+const watchPathRegex = /\/watch\/(\w+)/
+const repeatedLetterRegex = /x*/
+const globalIdRegex = /id=(\d+)/g
 
 const normalizeMimeType = (type: string): string => {
   return type.split(';')[0].trim().toLowerCase()
@@ -1026,5 +1031,52 @@ describe('escapeRegex', () => {
 
   it('should return an empty string for an empty value', () => {
     expect(escapeRegex('')).toBe('')
+  })
+})
+
+describe('execOn', () => {
+  it('should return the match with its capture group', () => {
+    const value = 'https://example.com/watch/abc123'
+    const capture = execOn(watchPathRegex, value)?.[1]
+    const expected = 'abc123'
+
+    expect(capture).toBe(expected)
+  })
+
+  it('should return undefined when the regex does not match', () => {
+    const value = 'https://example.com/about'
+
+    expect(execOn(watchPathRegex, value)).toBeUndefined()
+  })
+
+  it('should return undefined for an undefined value', () => {
+    expect(execOn(watchPathRegex, undefined)).toBeUndefined()
+  })
+
+  it('should return undefined for a null value', () => {
+    expect(execOn(watchPathRegex, null)).toBeUndefined()
+  })
+
+  it('should return undefined for a missing value when the regex matches an empty string', () => {
+    expect(execOn(repeatedLetterRegex, undefined)).toBeUndefined()
+  })
+
+  it('should match an empty string value when the regex matches an empty string', () => {
+    const value = ''
+    const match = execOn(repeatedLetterRegex, value)?.[0]
+    const expected = ''
+
+    expect(match).toBe(expected)
+  })
+
+  it('should match a global regex from the start on every call', () => {
+    const value = 'id=42'
+    const expected = '42'
+
+    execOn(globalIdRegex, value)
+
+    const capture = execOn(globalIdRegex, value)?.[1]
+
+    expect(capture).toBe(expected)
   })
 })
