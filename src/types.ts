@@ -35,6 +35,12 @@ export type MaybePromise<T> = T | Promise<T>
 
 export type Pattern = string | RegExp
 
+// A host and its subdomains, optionally narrowed to the paths `path` matches.
+export type HostPattern = {
+  host: string | ReadonlyArray<string>
+  path?: RegExp
+}
+
 // A string is bare query or fragment text, never a url.
 export type ParamSource = URL | URLSearchParams | string
 

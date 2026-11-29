@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { NormalizeOptions, ParamOptions } from './types.js'
+import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
 import {
   addMissingScheme,
   composeFragment,
@@ -13,6 +13,8 @@ import {
   decodePercent,
   decodeSegment,
   encodePathSegment,
+  filterQuery,
+  fixEscapedAmpersands,
   fixMalformedHost,
   fixMalformedQuery,
   fixMalformedScheme,
@@ -29,6 +31,7 @@ import {
   hasFragmentParam,
   hasQueryParam,
   isBrandDomainOf,
+  isDeadHref,
   isHostname,
   isHostOf,
   isHostOrSubdomainOf,
@@ -36,10 +39,12 @@ import {
   isIpAddress,
   isSubdomainOf,
   isUtf8Binary,
+  matchesHostPattern,
   normalizeUrl,
   parseUrl,
   resolveFeedScheme,
   resolveUrl,
+  stripUrlIgnorableChars,
   stripWww,
   trimUrlValues,
   upgradeScheme,
@@ -48,6 +53,8 @@ import {
 const blogspotRegex = /^blogspot\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/
 const blogExampleRegex = /^blog\.example\.com$/
 const optionalBlogRegex = /^(?:blog\.)?example\.com$/
+const emojiPathRegex = /^\/emoji\//
+const globalEmojiPathRegex = /^\/emoji\//g
 
 const defaultOptions: NormalizeOptions = {
   stripScheme: true,
@@ -551,6 +558,130 @@ describe('isHostOrSubdomainOf', () => {
     const value = 'https://myblogspot.de/'
 
     expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(false)
+  })
+})
+
+describe('matchesHostPattern', () => {
+  const patterns: Array<HostPattern> = [{ host: 'example.com' }]
+  const pathPatterns: Array<HostPattern> = [{ host: 'example.com', path: emojiPathRegex }]
+
+  it('should return true for a url on the pattern host', () => {
+    const value = 'https://example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return true for a url on a subdomain of the pattern host', () => {
+    const value = 'https://cdn.example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return true for a url on any host of a pattern listing several', () => {
+    const value = 'https://example.net/images/photo.png'
+    const hostsPatterns: Array<HostPattern> = [{ host: ['example.com', 'example.net'] }]
+
+    expect(matchesHostPattern(value, hostsPatterns)).toBe(true)
+  })
+
+  it('should return true for a protocol-relative url on the pattern host', () => {
+    const value = '//cdn.example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return false for a url on another host', () => {
+    const value = 'https://example.org/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return false for a pattern host named in the query', () => {
+    const value = 'https://example.org/redirect?url=https://example.com/'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return false for a path with no host of its own', () => {
+    const value = '/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return true for a url on a path the pattern allows', () => {
+    const value = 'https://example.com/emoji/smile.png'
+
+    expect(matchesHostPattern(value, pathPatterns)).toBe(true)
+  })
+
+  it('should return false for a url on a path the pattern does not allow', () => {
+    const value = 'https://example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, pathPatterns)).toBe(false)
+  })
+
+  it('should match every url alike with a global path regex', () => {
+    const value = 'https://example.com/emoji/smile.png'
+    const globalPatterns: Array<HostPattern> = [{ host: 'example.com', path: globalEmojiPathRegex }]
+
+    expect(matchesHostPattern(value, globalPatterns)).toBe(true)
+    expect(matchesHostPattern(value, globalPatterns)).toBe(true)
+  })
+
+  it('should return false for a value that does not parse', () => {
+    const value = 'https://[example.com/'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+})
+
+describe('stripUrlIgnorableChars', () => {
+  it('should strip C0 controls and spaces from both ends', () => {
+    const value = '\x01 javascript:alert(1) \x1f'
+    const expected = 'javascript:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(expected)
+  })
+
+  it('should strip a tab or a newline inside the url', () => {
+    const value = 'java\tscr\nipt:alert(1)'
+    const expected = 'javascript:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(expected)
+  })
+
+  it('should keep a space inside the url', () => {
+    const value = 'java script:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(value)
+  })
+
+  it('should keep a url with nothing to strip as written', () => {
+    const value = 'https://example.com/feed'
+
+    expect(stripUrlIgnorableChars(value)).toBe(value)
+  })
+})
+
+const deadHrefs = [
+  '',
+  ' ',
+  '#',
+  ' # ',
+  'javascript:void(0)',
+  'JavaScript:void(0)',
+  '\x01javascript:void(0)',
+  'java\tscript:void(0)',
+]
+const liveHrefs = ['#top', 'https://example.com/', '/feed', 'java script:void(0)']
+
+describe('isDeadHref', () => {
+  it.each(deadHrefs)('should return true for %p', (value) => {
+    expect(isDeadHref(value)).toBe(true)
+  })
+
+  it.each(liveHrefs)('should return false for %p', (value) => {
+    expect(isDeadHref(value)).toBe(false)
   })
 })
 
@@ -2729,6 +2860,51 @@ describe('fixMalformedQuery', () => {
   })
 })
 
+describe('fixEscapedAmpersands', () => {
+  it('should fix an escaped ampersand', () => {
+    const value = 'https://example.com/embed?id=1&amp;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an ampersand escaped twice', () => {
+    const value = 'https://example.com/embed?id=1&amp;amp;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference with a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&%23038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an escaped numeric ampersand reference with a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&amp;%23038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should keep a plain ampersand as written', () => {
+    const value = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should fix 400 KB of escapes within a second', () => {
+    const value = `https://example.com/embed?id=1&${'amp;'.repeat(100_000)}autoplay=0`
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+    const start = performance.now()
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+    expect(performance.now() - start).toBeLessThan(1000)
+  })
+})
+
 describe('trimUrlValues', () => {
   it('should trim a space written before the next pair', () => {
     const value = 'https://example.com/slideshow?user_id=123@N03 &tags='
@@ -4126,6 +4302,37 @@ describe('normalizeUrl', () => {
       const expected = 'example.com/l/abc/https%3A//example.org/feed'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should keep a url with no run of slashes as written when collapsing alone', () => {
+      const value = 'HTTPS://Example.com/Feed?b=2&a=1#top'
+      const options = { collapseSlashes: true }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should collapse a run of slashes when collapsing alone', () => {
+      const value = 'https://example.com/path//to///feed'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/path/to/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep a url of another scheme as written when collapsing alone', () => {
+      const value = 'ftp://example.com/path//feed'
+      const options = { collapseSlashes: true }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should check a 200 KB host for a run of slashes within a second', () => {
+      const value = `https://${'a'.repeat(200_000)}`
+      const options = { collapseSlashes: true }
+      const start = performance.now()
+
+      expect(normalizeUrl(value, options)).toBe(value)
+      expect(performance.now() - start).toBeLessThan(1000)
     })
 
     it('should collapse 200 KB of slashes within a second', () => {
@@ -5858,6 +6065,47 @@ describe('composeFragment', () => {
 
   it('should return an empty string when nothing is passed', () => {
     expect(composeFragment()).toBe('')
+  })
+})
+
+describe('filterQuery', () => {
+  const isKept = (name: string) => {
+    return name === 'file' || name.startsWith('size[')
+  }
+
+  it('should keep only the pairs the predicate accepts, in the order written', () => {
+    const value = new URL('https://example.com/embed?utm_source=feed&file=a.ts&ref=home')
+    const expected = '?file=a.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should keep a repeated parameter once per pair', () => {
+    const value = new URL('https://example.com/embed?file=a.ts&file=b.ts')
+    const expected = '?file=a.ts&file=b.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should keep a bracketed name as written', () => {
+    const value = new URL('https://example.com/embed?size[w]=fit')
+    const expected = '?size[w]=fit'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should return an empty string when nothing is kept', () => {
+    const value = new URL('https://example.com/embed?utm_source=feed')
+    const expected = ''
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should return an empty string for a url with no query', () => {
+    const value = new URL('https://example.com/embed')
+    const expected = ''
+
+    expect(filterQuery(value, isKept)).toBe(expected)
   })
 })
 
