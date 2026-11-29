@@ -4,6 +4,7 @@ import { isFunction, isNullish, isString } from './is.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
 import { trimString } from './strings.js'
 import type {
+  HostPattern,
   NormalizeOptions,
   Nullish,
   ParamOptions,
@@ -13,6 +14,8 @@ import type {
 } from './types.js'
 
 const httpSchemes = ['http:', 'https:']
+
+const placeholderBaseUrl = 'https://placeholder.invalid'
 
 export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL | undefined => {
   if (isNullish(value)) {
@@ -211,6 +214,50 @@ export const isHostOrSubdomainOf = (
   domains: Pattern | ReadonlyArray<Pattern>,
 ): boolean => {
   return isHostOf(url, domains) || isSubdomainOf(url, domains)
+}
+
+// Whether a url sits on one of the patterns' hosts, on a path its pattern allows. The host is
+// parsed, so a host named in another url's query or path never matches. A url with no host of its
+// own, such as a path, reads against a placeholder host no pattern names.
+export const matchesHostPattern = (
+  value: string,
+  patterns: ReadonlyArray<HostPattern>,
+): boolean => {
+  const url = parseUrl(value, placeholderBaseUrl)
+
+  if (!url) {
+    return false
+  }
+
+  return patterns.some((pattern) => {
+    // search ignores lastIndex, so a global or sticky path regex matches every url alike.
+    return (
+      isHostOrSubdomainOf(url, pattern.host) &&
+      (!pattern.path || url.pathname.search(pattern.path) !== -1)
+    )
+  })
+}
+
+// A browser trims C0 controls and spaces from both ends, so \x01javascript: runs. Inside the
+// url it drops only tabs and newlines: java\tscript: runs, java script: is a relative path.
+// See: https://url.spec.whatwg.org/#concept-basic-url-parser.
+const c0ControlOrSpaceClass = '[\\x00-\\x20]+' // C0 controls and space
+
+const urlEdgeCharsRegex = new RegExp(`^${c0ControlOrSpaceClass}|${c0ControlOrSpaceClass}$`, 'g')
+const urlTabOrNewlineRegex = /[\t\n\r]/g
+
+// The url as a browser reads its scheme, for testing it against a scheme regex.
+export const stripUrlIgnorableChars = (url: string): string => {
+  return url.replace(urlEdgeCharsRegex, '').replace(urlTabOrNewlineRegex, '')
+}
+
+const javascriptSchemeRegex = /^javascript:/i
+
+const deadHrefs = ['', '#']
+
+// An empty, bare # or javascript: href looks clickable and goes nowhere.
+export const isDeadHref = (href: string): boolean => {
+  return deadHrefs.includes(href.trim()) || javascriptSchemeRegex.test(stripUrlIgnorableChars(href))
 }
 
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
@@ -664,6 +711,22 @@ export const composeFragment = (params?: Record<string, QueryValue>): string => 
   return pairs ? `#${pairs}` : ''
 }
 
+// The url's query with only the pairs whose name the predicate keeps, ready to append, or an empty
+// string for none. Each pair stays as written, so a repeated name and a bracketed one such as
+// `size[w]` come back unchanged.
+export const filterQuery = (url: URL, isKept: (name: string) => boolean): string => {
+  const pairs = url.search
+    .slice(1)
+    .split('&')
+    .filter((pair) => {
+      const [name] = [...new URLSearchParams(pair).keys()]
+
+      return !!name && isKept(name)
+    })
+
+  return pairs.length > 0 ? `?${pairs.join('&')}` : ''
+}
+
 // Keyed by the array itself, so an array changed after its first use keeps its old set.
 const strippedParamsCache = new WeakMap<ReadonlyArray<string>, Set<string>>()
 
@@ -703,6 +766,7 @@ const httpsSchemeRegex = /^https:\/\//i
 
 // A run after `scheme:` or `scheme%3A` belongs to a url carried in the path, `/web/{ts}/https://…`.
 const repeatedSlashesRegex = /(?<!:|%3a)\/{2,}/gi
+const pathSlashRunRegex = /^https?:\/\/[^/?#]+(?=\/)[^?#]*\/\//i
 
 const leadingWhitespaceChars = [' ', '\t', '\n']
 const httpsLetter = 's'
@@ -969,6 +1033,15 @@ export const fixMalformedQuery = (url: string): string => {
   }
 
   return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
+}
+
+const escapedAmpersandRegex = /&(?:amp;)*%23038;|&(?:amp;)+/g
+
+// A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
+// reads as `amp;{name}`. Some publishers write `&#038;` for `&`, and one that then
+// percent-encodes its `#` leaves `&%23038;`.
+export const fixEscapedAmpersands = (url: string): string => {
+  return url.replace(escapedAmpersandRegex, '&')
 }
 
 // A space as written or escaped, and a tab or line break escaped, since a url parser drops one
@@ -1360,6 +1433,16 @@ const lowercaseQueryPair = (pair: string): string => {
 // may answer differently, or one no URL parser reads back the same.
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-6.
 export const normalizeUrl = (url: string, options: NormalizeOptions): string => {
+  const isCollapseOnly =
+    options.collapseSlashes &&
+    Object.entries(options).every(([key, value]) => key === 'collapseSlashes' || !value)
+
+  // Collapsing alone rewrites only an http(s) url with a run of slashes in its path, and every
+  // other url stays as written.
+  if (isCollapseOnly && !pathSlashRunRegex.test(url)) {
+    return url
+  }
+
   // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
   // so NFC only has an effect on the raw string.
   const parsed = parseUrl(options.normalizeUnicode ? url.normalize('NFC') : url)
