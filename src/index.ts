@@ -67,7 +67,7 @@ export {
   genericHtmlMimeTypes,
   htmlMimeTypes,
 } from './mimes.js'
-export { omit, pick, toMap, trimObject } from './objects.js'
+export { omit, pick, setKey, toMap, trimObject } from './objects.js'
 export { trimString } from './strings.js'
 export { sleep } from './timers.js'
 export type {
