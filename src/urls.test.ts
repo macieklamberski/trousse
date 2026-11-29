@@ -10,6 +10,7 @@ import {
   decodeBase64Binary,
   decodeBase64Url,
   decodeBase64UrlBinary,
+  decodeFormPart,
   decodePath,
   decodePercent,
   decodeSegment,
@@ -879,6 +880,42 @@ describe('decodeSegment', () => {
 
   it('should return undefined for undefined', () => {
     expect(decodeSegment(undefined)).toBeUndefined()
+  })
+})
+
+describe('decodeFormPart', () => {
+  it('should read a plus sign as a space', () => {
+    const value = 'caf%C3%A9+au+lait'
+    const expected = 'café au lait'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should read an escaped plus sign as a plus sign', () => {
+    const value = 'c%2B%2B'
+    const expected = 'c++'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should keep an escape that is no UTF-8', () => {
+    const value = 'caf%E9+cr%C3%A8me'
+    const expected = 'caf%E9 crème'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should keep a percent sign without two hex digits', () => {
+    const value = '100%+off'
+    const expected = '100% off'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should return an empty string unchanged', () => {
+    const value = ''
+
+    expect(decodeFormPart(value)).toBe(value)
   })
 })
 

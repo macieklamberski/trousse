@@ -468,7 +468,9 @@ export const encodePathSegment = (value: string): string => {
 
 type ParamPairs = Iterable<[string, string]>
 
-const decodeFormPart = (part: string): string => {
+// A query or fragment name or value decoded as a form: a `+` is a space and an escaped `%2B` a
+// plus, and an escape that is no UTF-8 stays as written, as `decodePercent` keeps it.
+export const decodeFormPart = (part: string): string => {
   return decodePercent(part.replaceAll('+', ' '))
 }
 
