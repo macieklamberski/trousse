@@ -15,6 +15,10 @@ const normalizeMimeType = (type: string): string => {
   return type.split(';')[0].trim().toLowerCase()
 }
 
+const lowercase = (text: string): string => {
+  return text.toLowerCase()
+}
+
 describe('isAnyOf', () => {
   it('should return true when value exactly matches one of the patterns', () => {
     const value = 'application/rss+xml'
@@ -44,12 +48,49 @@ describe('isAnyOf', () => {
     expect(isAnyOf(value, patterns, normalizeMimeType)).toBe(true)
   })
 
-  it('should compare patterns as written when using custom parser', () => {
-    const value = ' Foo '
-    const patterns = ['Foo']
-    const parser = (input: string) => input.trim()
+  it('should apply the custom parser to the patterns', () => {
+    const value = 'feed'
+    const patterns = ['FEED']
 
-    expect(isAnyOf(value, patterns, parser)).toBe(true)
+    expect(isAnyOf(value, patterns, lowercase)).toBe(true)
+  })
+
+  it('should keep a padded pattern apart when the custom parser does not trim', () => {
+    const value = 'sig'
+    const patterns = [' sig']
+
+    expect(isAnyOf(value, patterns, lowercase)).toBe(false)
+  })
+
+  it('should trim U+0085 around the value', () => {
+    const value = '\u0085application/rss+xml\u0085'
+    const patterns = ['application/rss+xml']
+
+    expect(isAnyOf(value, patterns)).toBe(true)
+  })
+
+  it('should match a regex in the original case of a value trimmed of U+0085', () => {
+    const value = '\u0085Foo\u0085'
+    // biome-ignore lint/performance/useTopLevelRegex: Test-specific pattern.
+    const patterns = [/^Foo$/]
+
+    expect(isAnyOf(value, patterns)).toBe(true)
+  })
+
+  it('should match a regex against the custom parser output', () => {
+    const value = 'application/rss+xml; charset=utf-8'
+    // biome-ignore lint/performance/useTopLevelRegex: Test-specific pattern.
+    const patterns = [/^application\/rss\+xml$/]
+
+    expect(isAnyOf(value, patterns, normalizeMimeType)).toBe(true)
+  })
+
+  it('should not retry a regex in the original case under a custom parser', () => {
+    const value = 'Foo'
+    // biome-ignore lint/performance/useTopLevelRegex: Test-specific pattern.
+    const patterns = [/^Foo$/]
+
+    expect(isAnyOf(value, patterns, lowercase)).toBe(false)
   })
 
   it('should return false when value only partially matches', () => {
@@ -221,6 +262,20 @@ describe('isLooseMatch', () => {
     expect(isLooseMatch(value, other)).toBe(true)
   })
 
+  it('should return true for values differing only in surrounding U+0085', () => {
+    const value = '\u0085webcomic\u0085'
+    const other = 'webcomic'
+
+    expect(isLooseMatch(value, other)).toBe(true)
+  })
+
+  it('should return true for a whitespace-only value and an empty value', () => {
+    const value = ' \u0085 '
+    const other = ''
+
+    expect(isLooseMatch(value, other)).toBe(true)
+  })
+
   it('should return false for different values', () => {
     const value = 'pinterest'
     const other = 'pintrest'
@@ -299,12 +354,18 @@ describe('getAnyOf', () => {
     expect(getAnyOf(value, patterns, normalizeMimeType)).toBe('application/rss+xml')
   })
 
-  it('should compare patterns as written when using custom parser', () => {
-    const value = ' Foo '
-    const patterns = ['Foo']
-    const parser = (input: string) => input.trim()
+  it('should apply the custom parser to the entries', () => {
+    const value = 'top'
+    const patterns = ['Hot', 'Top']
 
-    expect(getAnyOf(value, patterns, parser)).toBe('Foo')
+    expect(getAnyOf(value, patterns, lowercase)).toBe('Top')
+  })
+
+  it('should return the entry when value has U+0085 around it', () => {
+    const value = '\u0085Top\u0085'
+    const patterns = ['hot', 'top']
+
+    expect(getAnyOf(value, patterns)).toBe('top')
   })
 
   it('should return the entry when value has surrounding whitespace', () => {
@@ -386,12 +447,25 @@ describe('includesAnyOf', () => {
     expect(includesAnyOf(value, patterns, normalizeMimeType)).toBe(true)
   })
 
-  it('should compare patterns as written when using custom parser', () => {
-    const value = 'My Foo Feed'
-    const patterns = ['Foo']
-    const parser = (input: string) => input.trim()
+  it('should apply the custom parser to the patterns', () => {
+    const value = 'my podcast feed'
+    const patterns = ['Feed']
 
-    expect(includesAnyOf(value, patterns, parser)).toBe(true)
+    expect(includesAnyOf(value, patterns, lowercase)).toBe(true)
+  })
+
+  it('should keep a padded pattern apart when the custom parser does not trim', () => {
+    const value = 'design'
+    const patterns = [' sig']
+
+    expect(includesAnyOf(value, patterns, lowercase)).toBe(false)
+  })
+
+  it('should trim patterns by default', () => {
+    const value = 'design'
+    const patterns = [' sig']
+
+    expect(includesAnyOf(value, patterns)).toBe(true)
   })
 
   it('should return false when value does not include any pattern', () => {
@@ -569,6 +643,27 @@ describe('startsWithAnyOf', () => {
     expect(startsWithAnyOf('anything', [''])).toBe(false)
   })
 
+  it('should trim the value and patterns by default', () => {
+    const value = ' feed.xml'
+    const patterns = ['feed ']
+
+    expect(startsWithAnyOf(value, patterns)).toBe(true)
+  })
+
+  it('should apply the custom parser to the value and patterns', () => {
+    const value = 'Feed.xml'
+    const patterns = ['FEED']
+
+    expect(startsWithAnyOf(value, patterns, lowercase)).toBe(true)
+  })
+
+  it('should keep a padded pattern apart when the custom parser does not trim', () => {
+    const value = 'feed.xml'
+    const patterns = [' feed']
+
+    expect(startsWithAnyOf(value, patterns, lowercase)).toBe(false)
+  })
+
   it('should return true when value matches a RegExp pattern', () => {
     const value = '/rss/now.xml'
     // biome-ignore lint/performance/useTopLevelRegex: Test-specific pattern.
@@ -675,6 +770,27 @@ describe('endsWithAnyOf', () => {
 
   it('should return false when pattern is empty string', () => {
     expect(endsWithAnyOf('anything', [''])).toBe(false)
+  })
+
+  it('should trim the value and patterns by default', () => {
+    const value = '/blog/feed.xml\u0085'
+    const patterns = [' .xml']
+
+    expect(endsWithAnyOf(value, patterns)).toBe(true)
+  })
+
+  it('should apply the custom parser to the value and patterns', () => {
+    const value = '/blog/feed.XML'
+    const patterns = ['.Xml']
+
+    expect(endsWithAnyOf(value, patterns, lowercase)).toBe(true)
+  })
+
+  it('should keep a padded pattern apart when the custom parser does not trim', () => {
+    const value = '/blog/feed.xml'
+    const patterns = ['.xml ']
+
+    expect(endsWithAnyOf(value, patterns, lowercase)).toBe(false)
   })
 
   it('should return true when value matches a RegExp pattern', () => {
@@ -824,6 +940,20 @@ describe('anyWordMatchesAnyOf', () => {
 
     expect(anyWordMatchesAnyOf('feed', patterns)).toBe(true)
     expect(anyWordMatchesAnyOf('feed', patterns)).toBe(true)
+  })
+
+  it('should trim U+0085 around a word', () => {
+    const value = 'alternate feed\u0085'
+    const patterns = ['feed']
+
+    expect(anyWordMatchesAnyOf(value, patterns)).toBe(true)
+  })
+
+  it('should apply the custom parser to the words and patterns', () => {
+    const value = 'alternate Feed'
+    const patterns = ['FEED']
+
+    expect(anyWordMatchesAnyOf(value, patterns, lowercase)).toBe(true)
   })
 
   it('should not match a blank pattern against leading whitespace', () => {
