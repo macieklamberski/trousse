@@ -101,6 +101,7 @@ export {
   decodeBase64Binary,
   decodeBase64Url,
   decodeBase64UrlBinary,
+  decodeFormPart,
   decodePath,
   decodePercent,
   decodeSegment,
