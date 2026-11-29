@@ -5,8 +5,16 @@ export const blankCharacterClass = '[\\p{White_Space}\\uFEFF]'
 
 const blankCharRegex = new RegExp(blankCharacterClass, 'u')
 
+const nextLineChar = '\u0085'
+
 // Strips every blank character from the edges, U+0085 included, which String#trim keeps.
 export const stripBlankEdges = (value: string): string => {
+  // String#trim strips every blank character but U+0085, so a value it leaves whole has a blank
+  // edge only when an edge is U+0085.
+  if (value.trim() === value && !value.startsWith(nextLineChar) && !value.endsWith(nextLineChar)) {
+    return value
+  }
+
   let start = 0
   let end = value.length
 
