@@ -1,6 +1,5 @@
-import { toPatternList } from './internal.js'
+import { stripBlankEdges, toPatternList } from './internal.js'
 import { isNullish, isString } from './is.js'
-import { trimString } from './strings.js'
 import type { Nullish, Pattern } from './types.js'
 
 const whitespaceRegex = /\s+/
@@ -13,7 +12,7 @@ const regexEscapableCharsRegex = /[.*+?^${}()|[\]\\/&!#%,:;<=>@`~-]/g
 // lowercases with toLowerCase, wider than ASCII case-insensitive, so the Kelvin sign matches `k`.
 // See: https://infra.spec.whatwg.org/#ascii-case-insensitive.
 const foldText = (value: string): string => {
-  return (trimString(value) ?? '').toLowerCase()
+  return stripBlankEdges(value).toLowerCase()
 }
 
 // A global or sticky regex resumes from its lastIndex, so a shared pattern would alternate
@@ -41,7 +40,7 @@ const testRegexPattern = (
     return false
   }
 
-  const originalValue = trimString(value) ?? ''
+  const originalValue = stripBlankEdges(value)
 
   return originalValue !== parsedValue && testRegex(regex, originalValue)
 }

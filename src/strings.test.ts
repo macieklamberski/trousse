@@ -29,9 +29,28 @@ describe('trimString', () => {
     expect(trimString(value)).toBe(expected)
   })
 
-  it('should strip NEL from the edges', () => {
-    const value = '\u0085 Daily digest \u0085'
+  it('should strip NBSP from the edges', () => {
+    const value = '\u00a0Daily digest\u00a0'
     const expected = 'Daily digest'
+
+    expect(trimString(value)).toBe(expected)
+  })
+
+  it('should keep NEL at the edges', () => {
+    const value = '\u0085Daily digest\u0085'
+
+    expect(trimString(value)).toBe(value)
+  })
+
+  it('should keep the last byte of a UTF-8 character read as Latin-1', () => {
+    const value = 'Done \u00e2\u009c\u0085'
+
+    expect(trimString(value)).toBe(value)
+  })
+
+  it('should strip whitespace outside an edge NEL', () => {
+    const value = ' \u0085Daily digest\u0085 '
+    const expected = '\u0085Daily digest\u0085'
 
     expect(trimString(value)).toBe(expected)
   })
@@ -57,6 +76,12 @@ describe('trimString', () => {
 
   it('should return undefined for a byte order mark alone', () => {
     const value = '\uFEFF'
+
+    expect(trimString(value)).toBeUndefined()
+  })
+
+  it('should return undefined for NEL among whitespace', () => {
+    const value = ' \u0085\u00a0'
 
     expect(trimString(value)).toBeUndefined()
   })
