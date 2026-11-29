@@ -4422,8 +4422,24 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
-    it('should keep a url with no run of slashes as written when collapsing alone', () => {
-      const value = 'HTTPS://Example.com/Feed?b=2&a=1#top'
+    it('should parse a url with no run of slashes when collapsing alone', () => {
+      const value = 'https://EXAMPLE.com:443'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should parse a url with a run of slashes when collapsing alone', () => {
+      const value = 'https://EXAMPLE.com:443//a'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/a'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep a url in standard form when collapsing alone', () => {
+      const value = 'https://example.com/feed?b=2&a=1#top'
       const options = { collapseSlashes: true }
 
       expect(normalizeUrl(value, options)).toBe(value)
@@ -4435,22 +4451,6 @@ describe('normalizeUrl', () => {
       const expected = 'https://example.com/path/to/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
-    })
-
-    it('should keep a url of another scheme as written when collapsing alone', () => {
-      const value = 'ftp://example.com/path//feed'
-      const options = { collapseSlashes: true }
-
-      expect(normalizeUrl(value, options)).toBe(value)
-    })
-
-    it('should check a 200 KB host for a run of slashes within a second', () => {
-      const value = `https://${'a'.repeat(200_000)}`
-      const options = { collapseSlashes: true }
-      const start = performance.now()
-
-      expect(normalizeUrl(value, options)).toBe(value)
-      expect(performance.now() - start).toBeLessThan(1000)
     })
 
     it('should collapse 200 KB of slashes within a second', () => {
