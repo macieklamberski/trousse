@@ -2,10 +2,14 @@ import { createTrimPredicate } from './internal.js'
 import { isFunction, isPresent } from './is.js'
 import type { AnyOf, TrimOptions, TrimPredicate } from './types.js'
 
-// Assigning to `__proto__` replaces the prototype, so an own `__proto__` key from JSON.parse would
-// vanish and its fields would be inherited instead.
+// Writes the key as an own property. Assigning to `__proto__` sets the prototype instead, which
+// drops a value that is not an object and makes an object's fields inherited.
 // See: https://tc39.es/ecma262/#sec-object.prototype.__proto__.
-const setKey = <T extends object>(object: T, key: keyof T, value: unknown): void => {
+export const setKey = <T extends object, K extends keyof T>(
+  object: T,
+  key: K,
+  value: T[K],
+): void => {
   if (key === '__proto__') {
     Object.defineProperty(object, key, {
       value,
@@ -17,7 +21,7 @@ const setKey = <T extends object>(object: T, key: keyof T, value: unknown): void
     return
   }
 
-  object[key] = value as T[keyof T]
+  object[key] = value
 }
 
 // Keys the object does not have are skipped rather than set to undefined, so picking from a

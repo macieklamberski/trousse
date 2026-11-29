@@ -1,7 +1,44 @@
 import { describe, expect, it } from 'bun:test'
-import { omit, pick, toMap, trimObject } from './objects.js'
+import { omit, pick, setKey, toMap, trimObject } from './objects.js'
 
 type CiteKind = 'bookmark' | 'repost'
+
+describe('setKey', () => {
+  it('should set an ordinary key', () => {
+    const value: Record<string, string> = {}
+    const expected = { title: 'Post' }
+
+    setKey(value, 'title', 'Post')
+
+    expect(value).toEqual(expected)
+  })
+
+  it('should set a __proto__ key as an own property', () => {
+    const value: Record<string, string> = {}
+    const expected: Array<[string, string]> = [['__proto__', 'x']]
+
+    setKey(value, '__proto__', 'x')
+
+    expect(Object.entries(value)).toEqual(expected)
+  })
+
+  it('should keep the prototype when setting a __proto__ key', () => {
+    const value: Record<string, Record<string, number>> = {}
+
+    setKey(value, '__proto__', { x: 1 })
+
+    expect(Object.getPrototypeOf(value)).toBe(Object.prototype)
+  })
+
+  it('should set a constructor key as an own property', () => {
+    const value: Record<string, string> = {}
+    const expected: Array<[string, string]> = [['constructor', 'Post']]
+
+    setKey(value, 'constructor', 'Post')
+
+    expect(Object.entries(value)).toEqual(expected)
+  })
+})
 
 describe('pick', () => {
   it('should keep only the listed keys', () => {
