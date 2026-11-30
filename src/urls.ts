@@ -763,12 +763,12 @@ const ipv4Regex = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/
 
 // IPv6 addresses have 2-7 colons with hex segments. This is intentionally loose - URL constructor
 // validates the actual format, this just filters obvious non-IPv6 strings like single-label
-// hostnames.
-const ipv6Regex = /^([0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}$/i
+// hostnames. URL.hostname wraps the address in brackets, so either bracket is optional.
+const ipv6Regex = /^\[?([0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?$/i
 
 const wwwPrefixRegex = /^(?:www\.)+(?=.*\.)/
-const ipv6BracketsRegex = /^\[|\]$/g
-const hostnameLabelRegex = /^[a-z0-9_-]+$/i
+// Dot-separated labels of 1 to 63 letters, digits, `_` and `-`, with one optional final dot.
+const hostnameRegex = /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*\.?$/i
 // A dot, a letter, then up to five letters or digits: `.xml` and `.ashx`, not the `.0` of `/rss/2.0`.
 const fileExtensionRegex = /\.[a-z][a-z0-9]{0,5}$/i
 
@@ -1606,7 +1606,16 @@ export const stripWww = (hostname: string): string => {
 // Expects a URL.hostname: it checks the shape only, so `999.1.1.1`, which the URL parser rejects,
 // passes. URL.hostname wraps an IPv6 address in brackets, so they are accepted here.
 export const isIpAddress = (hostname: string): boolean => {
-  return ipv4Regex.test(hostname) || ipv6Regex.test(hostname.replace(ipv6BracketsRegex, ''))
+  if (ipv4Regex.test(hostname)) {
+    return true
+  }
+
+  // Every IPv6 address holds at least two colons, so a host without one skips the regex.
+  if (!hostname.includes(':')) {
+    return false
+  }
+
+  return ipv6Regex.test(hostname)
 }
 
 // Expects a URL.hostname. The URL parser accepts any host free of forbidden code points, such as
@@ -1614,15 +1623,11 @@ export const isIpAddress = (hostname: string): boolean => {
 // and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts such as
 // `ok-.livejournal.com` use. A single label and a final dot pass.
 export const isHostname = (host: string): boolean => {
-  if (isIpAddress(host)) {
+  if (hostnameRegex.test(host)) {
     return true
   }
 
-  const name = host.endsWith('.') ? host.slice(0, -1) : host
-
-  return name.split('.').every((label) => {
-    return label.length <= 63 && hostnameLabelRegex.test(label)
-  })
+  return isIpAddress(host)
 }
 
 // The forms one address is commonly reachable under: each scheme, with and without `www.`, with
