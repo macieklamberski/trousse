@@ -366,6 +366,10 @@ const decodeEscapeRun = (run: string): string => {
 // `decodeURIComponent` throws and `URLSearchParams` writes U+FFFD. A `%` without two hex digits, or
 // a byte of a legacy charset such as `%E9` for é in Latin-1, stays, so the url keeps its bytes.
 export const decodePercent = (value: string): string => {
+  if (!value.includes('%')) {
+    return value
+  }
+
   return value.replace(escapeRunRegex, decodeEscapeRun)
 }
 
