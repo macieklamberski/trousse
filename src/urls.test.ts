@@ -4794,6 +4794,28 @@ describe('normalizeUrl', () => {
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
+
+    it('should drop the second question mark of a doubled one when stripping params', () => {
+      const value = 'https://example.com/feed??page=2'
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
+      const expected = 'example.com/feed?page=2'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop a query of only a question mark when stripping params', () => {
+      const value = 'https://example.com/feed??'
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
+      const expected = 'example.com/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
   })
 
   describe('query string stripping', () => {
@@ -4842,6 +4864,17 @@ describe('normalizeUrl', () => {
         stripHash: false,
       }
       const expected = 'example.com/feed#top'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should remove empty query string followed by a fragment holding a question mark', () => {
+      const value = 'https://example.com/feed?#top?page=2'
+      const options = {
+        ...defaultOptions,
+        stripHash: false,
+      }
+      const expected = 'example.com/feed#top?page=2'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })

@@ -1356,6 +1356,10 @@ const decodeQueryPart = (part: string, shapeRegex: RegExp): string => {
 // `q=gallery%3Auser%2F1` and `q=gallery:user/1` agree, while `%26` and `%3D` keep a value whole.
 // A raw `+` is a space, as a form decoder reads it. The URL serializer re-escapes what it must.
 const canonicalizeQuery = (search: string): string => {
+  if (!search.includes('%') && !search.includes('+')) {
+    return search
+  }
+
   const pairs = search
     .slice(1)
     .split('&')
@@ -1397,6 +1401,10 @@ const decodeAndNormalizeEncoding = (value: string): string => {
 // Applies the form-urlencoded rules for a key or value by hand. `new URLSearchParams(pair)` turns
 // a malformed escape like `%E0` into U+FFFD, which would sort distinct malformed keys as one.
 const decodeQueryComponent = (component: string): string => {
+  if (!component.includes('%') && !component.includes('+')) {
+    return component
+  }
+
   const spaced = component.replace(plusRegex, ' ')
 
   try {
@@ -1408,7 +1416,9 @@ const decodeQueryComponent = (component: string): string => {
 }
 
 const decodeQueryKey = (pair: string): string => {
-  return decodeQueryComponent(pair.split('=')[0])
+  const separatorIndex = pair.indexOf('=')
+
+  return decodeQueryComponent(separatorIndex === -1 ? pair : pair.slice(0, separatorIndex))
 }
 
 const decodeQueryValue = (pair: string): string | undefined => {
@@ -1438,6 +1448,12 @@ const compareQueryPairs = (a: string, b: string): number => {
   return 0
 }
 
+// Writing search back drops one leading `?`, so a query starting with one is written even when
+// the text matches.
+const isSameQuery = (query: string, search: string): boolean => {
+  return !query.startsWith('?') && `?${query}` === search
+}
+
 // Lowercases the literal characters of a pair while leaving percent escapes alone, so the raw
 // encoding survives, hex case included.
 const lowercaseQueryPair = (pair: string): string => {
@@ -1463,16 +1479,18 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
     parsed.hostname = parsed.hostname.slice(0, -1)
   }
 
-  if (options.stripAuthentication) {
+  // Every write to a URL part reparses the URL, so a part already in its final form is not written.
+  if (options.stripAuthentication && (parsed.username || parsed.password)) {
     parsed.username = ''
     parsed.password = ''
   }
 
-  if (options.stripWww) {
+  if (options.stripWww && parsed.hostname.startsWith('www.')) {
     parsed.hostname = stripWww(parsed.hostname)
   }
 
-  if (options.stripHash) {
+  // A bare `#` reads as an empty hash, so href tells whether there is one to drop.
+  if (options.stripHash && parsed.href.includes('#')) {
     parsed.hash = ''
   }
 
@@ -1490,19 +1508,31 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
     pathname = pathname.slice(0, -1)
   }
 
-  parsed.pathname = pathname
+  if (pathname !== parsed.pathname) {
+    parsed.pathname = pathname
+  }
 
   // Writing an empty search or hash drops the bare `?` or `#` a URL ends with.
   if (options.normalizeEncoding && parsed.search.length > 1) {
-    parsed.search = canonicalizeQuery(parsed.search)
-    parsed.search = parsed.search.replace(percentEscapeRegex, (hex) => hex.toUpperCase())
+    const canonical = canonicalizeQuery(parsed.search)
+
+    if (canonical !== parsed.search) {
+      parsed.search = canonical
+    }
+
+    const uppercased = parsed.search.replace(percentEscapeRegex, (hex) => hex.toUpperCase())
+
+    if (uppercased !== parsed.search) {
+      parsed.search = uppercased
+    }
   }
 
   if (options.normalizeEncoding && parsed.hash.includes('%')) {
     parsed.hash = decodeAndNormalizeEncoding(parsed.hash)
   }
 
-  if (options.stripQuery) {
+  // A bare `?` reads as an empty search, so href tells whether there is one to drop.
+  if (options.stripQuery && (parsed.search || parsed.href.includes('?'))) {
     parsed.search = ''
   }
 
@@ -1529,7 +1559,11 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
       pairs = pairs.map(lowercaseQueryPair)
     }
 
-    parsed.search = pairs.join('&')
+    const query = pairs.join('&')
+
+    if (!isSameQuery(query, parsed.search)) {
+      parsed.search = query
+    }
   }
 
   // Sort query parameters. A query holding one pair is already in order, so only a query with a
@@ -1537,11 +1571,15 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   // turn `?b=1&` into `?&b=1`.
   if (options.sortQueryParams && parsed.search.includes('&')) {
     const pairs = parsed.search.slice(1).split('&').filter(Boolean)
-    parsed.search = pairs.sort(compareQueryPairs).join('&')
+    const query = pairs.sort(compareQueryPairs).join('&')
+
+    if (!isSameQuery(query, parsed.search)) {
+      parsed.search = query
+    }
   }
 
   // A bare `?` reads as an empty search, and writing an empty search drops it.
-  if (options.stripEmptyQuery && !parsed.search) {
+  if (options.stripEmptyQuery && !parsed.search && parsed.href.includes('?')) {
     parsed.search = ''
   }
 
