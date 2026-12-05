@@ -323,6 +323,14 @@ describe('isHostOf', () => {
 })
 
 describe('isSubdomainOf', () => {
+  it('should match a regex parent of a host of 200000 labels within five seconds', () => {
+    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+    const start = performance.now()
+
+    expect(isSubdomainOf(value, [blogspotRegex])).toBe(true)
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+
   it('should match a subdomain of a domain written in Unicode', () => {
     expect(isSubdomainOf('https://shop.bücher.de/feed', 'bücher.de')).toBe(true)
   })
@@ -699,6 +707,16 @@ describe('isDeadHref', () => {
 })
 
 describe('getSubdomain', () => {
+  it('should read the label in front of a regex parent of a host of 200000 labels within five seconds', () => {
+    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+    const start = performance.now()
+
+    const subdomain = getSubdomain(value, [blogspotRegex])
+
+    expect(performance.now() - start).toBeLessThan(5000)
+    expect(subdomain?.length).toBe(399999)
+  })
+
   it('should return the label in front of a domain written in Unicode', () => {
     expect(getSubdomain('https://shop.bücher.de/feed', 'bücher.de')).toBe('shop')
   })
@@ -2660,6 +2678,21 @@ describe('fixMalformedHost', () => {
 })
 
 describe('fixMalformedQuery', () => {
+  it('should keep a nested url whose scheme follows digits in its run', () => {
+    const value = 'https://example.com/a?u=1https://b.com/c?d=1'
+
+    expect(fixMalformedQuery(value)).toBe(value)
+  })
+
+  it('should repair a url holding a long letter run within five seconds', () => {
+    const value = `https://example.com/${'a'.repeat(200000)}?a=1?b=2`
+    const start = performance.now()
+
+    fixMalformedQuery(value)
+
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+
   describe('ampersand glued onto the path', () => {
     it('should open the query at the first pair', () => {
       const value = 'https://example.com/v/abc123&hl=en&fs=1'
@@ -5996,6 +6029,22 @@ describe('createUrlVariants', () => {
 })
 
 describe('getRegistrableDomain', () => {
+  it('should read the suffix of a host of 100000 labels within five seconds', () => {
+    const value = `https://${'a.'.repeat(100000)}example.co.uk/`
+    const start = performance.now()
+
+    expect(getRegistrableDomain(value, { suffixes: ['uk', 'co.uk'] })).toBe('example.co.uk')
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
+
+  it('should read a suffix rule written in Unicode on a host of many labels', () => {
+    const value = `https://${'a.'.repeat(1000)}example.公司.cn/`
+
+    expect(getRegistrableDomain(value, { suffixes: ['cn', '公司.cn'] })).toBe(
+      'example.xn--55qx5d.cn',
+    )
+  })
+
   it('should return the host when it is already registrable', () => {
     expect(getRegistrableDomain('https://example.com/feed')).toBe('example.com')
   })
