@@ -86,16 +86,21 @@ const normalizeDomain = (domain: string): string => {
   return parseUrl(`http://${bare}`)?.hostname ?? bare
 }
 
+// A DNS name holds at most 127 labels, so it has at most 126 parents.
+// See: https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.4.
+const maxParentDomains = 126
+
 // The domains a hostname is a strict subdomain of, longest first: `b.example.com` and
-// `example.com` for `a.b.example.com`.
+// `example.com` for `a.b.example.com`. Only the shortest 126 are kept, so a crafted host of
+// thousands of labels costs one pass, not one pass per label.
 const getParentDomains = (hostname: string): Array<string> => {
-  const parents: Array<string> = []
+  const dots: Array<number> = []
 
   for (let index = hostname.indexOf('.'); index !== -1; index = hostname.indexOf('.', index + 1)) {
-    parents.push(hostname.slice(index + 1))
+    dots.push(index)
   }
 
-  return parents
+  return dots.slice(-maxParentDomains).map((index) => hostname.slice(index + 1))
 }
 
 const keepValue = (value: string): string => value
@@ -935,7 +940,18 @@ export const fixMalformedHost = (url: string): string => {
 
 // A url carried inside another one, as a value or bare, holds its own `?` and `&`. The scheme can
 // arrive percent-encoded, as in `?url=https%3A//host/a?b=1`, or be left off, as in `?url=//host/a`.
-const nestedUrlRegex = /[a-z][a-z\d+.-]*(?::|%3A)(?:\/\/|%2F%2F)|(?<=[=?&])(?:\/\/|%2F%2F)/i
+// The lookbehind starts a match only at the head of a scheme-char run, so a long run is read once.
+// The run can open with chars a scheme cannot start with, so they are skipped to the first letter.
+const nestedUrlRegex =
+  /(?<![a-z\d+.-])([\d+.-]*)[a-z][a-z\d+.-]*(?::|%3A)(?:\/\/|%2F%2F)|(?<=[=?&])(?:\/\/|%2F%2F)/i
+
+// The offset of the first nested url in the value, or -1.
+const findNestedUrl = (value: string): number => {
+  const match = nestedUrlRegex.exec(value)
+
+  return match ? match.index + (match[1]?.length ?? 0) : -1
+}
+
 const httpOrSchemeRelativeRegex = /^(?:https?:)?\/\//i
 const slugTailRegex = /[/.-]/
 // The lookbehind starts a match only at the head of a whitespace run, so a long run is read once.
@@ -955,7 +971,7 @@ const slashClosedValueRegex = /(=[^&/=]+)\/+(?=&|$)/g
 // A fragment written as pairs, as in `#t=98?wmode=opaque`, gets the same `?` repair as a query:
 // a `?` after a pair has its value becomes `&`. Nothing from a nested url on is touched.
 const fixFragmentPairs = (fragment: string): string => {
-  const nestedOffset = fragment.search(nestedUrlRegex)
+  const nestedOffset = findNestedUrl(fragment)
   const ownEnd = nestedOffset === -1 ? fragment.length : nestedOffset
   let fixed = ''
   let hasValue = false
@@ -1002,7 +1018,7 @@ export const fixMalformedQuery = (url: string): string => {
 
   // Nothing from a nested url on is read: it keeps its own `?` and `&`.
   const authorityEnd = head.indexOf('//') + 2
-  const nestedOffset = head.slice(authorityEnd).search(nestedUrlRegex)
+  const nestedOffset = findNestedUrl(head.slice(authorityEnd))
   const hasNestedUrl = nestedOffset !== -1
   const ownEnd = hasNestedUrl ? authorityEnd + nestedOffset : head.length
 
@@ -1791,6 +1807,7 @@ type SuffixRules = {
   names: Set<string>
   wildcards: Set<string>
   exceptions: Set<string>
+  longest: number
 }
 
 // Keyed by the array itself, so an array changed after its first use keeps its old rules.
@@ -1805,7 +1822,7 @@ const getSuffixRules = (suffixes: ReadonlyArray<string>): SuffixRules => {
     return cached
   }
 
-  cached = { names: new Set(), wildcards: new Set(), exceptions: new Set() }
+  cached = { names: new Set(), wildcards: new Set(), exceptions: new Set(), longest: 0 }
 
   for (const entry of suffixes) {
     const rule = entry.toLowerCase()
@@ -1823,6 +1840,11 @@ const getSuffixRules = (suffixes: ReadonlyArray<string>): SuffixRules => {
     cached.names.add(normalizeDomain(rule))
   }
 
+  // Measured after the punycode step, which lengthens a rule written in Unicode.
+  for (const name of [...cached.names, ...cached.wildcards, ...cached.exceptions]) {
+    cached.longest = Math.max(cached.longest, name.length)
+  }
+
   suffixRulesCache.set(suffixes, cached)
 
   return cached
@@ -1831,14 +1853,25 @@ const getSuffixRules = (suffixes: ReadonlyArray<string>): SuffixRules => {
 // The number of labels in the public suffix, by the list's prevailing rule: an exception rule
 // wins, then the rule with the most labels, then the implicit `*` covering the last label.
 // See: https://github.com/publicsuffix/list/wiki/Format#formal-algorithm.
+// A suffix longer than every rule matches none, so the scan starts at the first label whose
+// suffix fits, and a crafted host of thousands of labels joins only the short ones.
 const getPublicSuffixLength = (labels: Array<string>, rules: SuffixRules): number => {
-  for (let index = 0; index < labels.length; index++) {
+  let first = labels.length
+  let length = -1
+
+  while (first > 0 && length + labels[first - 1].length + 1 <= rules.longest) {
+    first--
+    length += labels[first].length + 1
+  }
+
+  for (let index = first; index < labels.length; index++) {
     if (rules.exceptions.has(labels.slice(index).join('.'))) {
       return labels.length - index - 1
     }
   }
 
-  for (let index = 0; index < labels.length; index++) {
+  // A wildcard is read one label further in, so its scan starts a label earlier.
+  for (let index = Math.max(first - 1, 0); index < labels.length; index++) {
     if (rules.names.has(labels.slice(index).join('.'))) {
       return labels.length - index
     }
