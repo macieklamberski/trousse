@@ -236,7 +236,12 @@ export const matchesHostPattern = (
 // See: https://url.spec.whatwg.org/#concept-basic-url-parser.
 const c0ControlOrSpaceClass = '[\\x00-\\x20]+' // C0 controls and space
 
-const urlEdgeCharsRegex = new RegExp(`^${c0ControlOrSpaceClass}|${c0ControlOrSpaceClass}$`, 'g')
+// The lookbehind starts the trailing match only at the head of a run, so a long run of inner
+// spaces is read once.
+const urlEdgeCharsRegex = new RegExp(
+  `^${c0ControlOrSpaceClass}|(?<![\\x00-\\x20])${c0ControlOrSpaceClass}$`,
+  'g',
+)
 const urlTabOrNewlineRegex = /[\t\n\r]/g
 
 // The url as a browser reads its scheme, for testing it against a scheme regex.

@@ -665,6 +665,15 @@ describe('stripUrlIgnorableChars', () => {
 
     expect(stripUrlIgnorableChars(value)).toBe(value)
   })
+
+  it('should strip a url holding a long run of inner spaces within five seconds', () => {
+    const value = `https://example.com/${' '.repeat(220000)}x`
+    const start = performance.now()
+
+    stripUrlIgnorableChars(value)
+
+    expect(performance.now() - start).toBeLessThan(5000)
+  })
 })
 
 const deadHrefs = [
