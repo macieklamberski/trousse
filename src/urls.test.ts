@@ -3068,6 +3068,26 @@ describe('fixEscapedAmpersands', () => {
     expect(fixEscapedAmpersands(value)).toBe(expected)
   })
 
+  it('should fix a hexadecimal ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&#x26;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a hexadecimal ampersand reference with an uppercase x', () => {
+    const value = 'https://example.com/embed?id=1&#X26;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should keep a hexadecimal reference to another character', () => {
+    const value = 'https://example.com/page?id=1&#x260;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
   it('should keep a fragment that reads like a numeric reference without an ampersand', () => {
     const value = 'https://example.com/page?id=1#038;autoplay=0'
 
