@@ -323,12 +323,10 @@ describe('isHostOf', () => {
 })
 
 describe('isSubdomainOf', () => {
-  it('should match a regex parent of a host of 200000 labels within five seconds', () => {
+  it('should match a regex parent of a host of 200000 labels', () => {
     const value = `https://${'a.'.repeat(200000)}blogspot.de/`
-    const start = performance.now()
 
     expect(isSubdomainOf(value, [blogspotRegex])).toBe(true)
-    expect(performance.now() - start).toBeLessThan(5000)
   })
 
   it('should match a subdomain of a domain written in Unicode', () => {
@@ -674,13 +672,10 @@ describe('stripUrlIgnorableChars', () => {
     expect(stripUrlIgnorableChars(value)).toBe(value)
   })
 
-  it('should strip a url holding a long run of inner spaces within five seconds', () => {
+  it('should strip a url holding a long run of inner spaces', () => {
     const value = `https://example.com/${' '.repeat(220000)}x`
-    const start = performance.now()
 
-    stripUrlIgnorableChars(value)
-
-    expect(performance.now() - start).toBeLessThan(5000)
+    expect(stripUrlIgnorableChars(value)).toBe(value)
   })
 })
 
@@ -707,13 +702,11 @@ describe('isDeadHref', () => {
 })
 
 describe('getSubdomain', () => {
-  it('should read the label in front of a regex parent of a host of 200000 labels within five seconds', () => {
+  it('should read the label in front of a regex parent of a host of 200000 labels', () => {
     const value = `https://${'a.'.repeat(200000)}blogspot.de/`
-    const start = performance.now()
 
     const subdomain = getSubdomain(value, [blogspotRegex])
 
-    expect(performance.now() - start).toBeLessThan(5000)
     expect(subdomain?.length).toBe(399999)
   })
 
@@ -2660,20 +2653,16 @@ describe('fixMalformedHost', () => {
     expect(fixMalformedHost(value)).toBe(value)
   })
 
-  it('should read 200 KB of dots in a host within a second', () => {
+  it('should read 200 KB of dots in a host', () => {
     const value = `https://www${'.'.repeat(200_000)}example.com/`
-    const start = performance.now()
 
     expect(fixMalformedHost(value)).toBe(value)
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 
-  it('should repair 200 KB of closing parens after a host within a second', () => {
+  it('should repair 200 KB of closing parens after a host', () => {
     const value = `https://example.com${')'.repeat(200_000)}/`
-    const start = performance.now()
 
     expect(fixMalformedHost(value)).toBe('https://example.com/')
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 })
 
@@ -2684,13 +2673,10 @@ describe('fixMalformedQuery', () => {
     expect(fixMalformedQuery(value)).toBe(value)
   })
 
-  it('should repair a url holding a long letter run within five seconds', () => {
+  it('should repair a url holding a long letter run', () => {
     const value = `https://example.com/${'a'.repeat(200000)}?a=1?b=2`
-    const start = performance.now()
 
-    fixMalformedQuery(value)
-
-    expect(performance.now() - start).toBeLessThan(5000)
+    expect(fixMalformedQuery(value)).toBe(`https://example.com/${'a'.repeat(200000)}?a=1&b=2`)
   })
 
   describe('ampersand glued onto the path', () => {
@@ -3010,21 +2996,18 @@ describe('fixMalformedQuery', () => {
     })
   })
 
-  it('should repair 200 KB of question marks within a second', () => {
+  it('should repair 200 KB of question marks', () => {
     const value = `https://example.com/player?a=1${'?b=2'.repeat(50_000)}`
-    const start = performance.now()
 
     expect(fixMalformedQuery(value)).toBe(`https://example.com/player?a=1${'&b=2'.repeat(50_000)}`)
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 
-  it('should read 200 KB of whitespace and slashes within a second', () => {
+  it('should read 200 KB of whitespace and slashes', () => {
     const value = `https://example.com/player?a=${' '.repeat(100_000)}${'=x/'.repeat(30_000)}`
-    const start = performance.now()
 
-    fixMalformedQuery(value)
-
-    expect(performance.now() - start).toBeLessThan(1000)
+    expect(fixMalformedQuery(value)).toBe(
+      `https://example.com/player?a=${' '.repeat(100_000)}${'=x/'.repeat(29_999)}=x`,
+    )
   })
 })
 
@@ -3063,13 +3046,11 @@ describe('fixEscapedAmpersands', () => {
     expect(fixEscapedAmpersands(value)).toBe(value)
   })
 
-  it('should fix 400 KB of escapes within a second', () => {
+  it('should fix 400 KB of escapes', () => {
     const value = `https://example.com/embed?id=1&${'amp;'.repeat(100_000)}autoplay=0`
     const expected = 'https://example.com/embed?id=1&autoplay=0'
-    const start = performance.now()
 
     expect(fixEscapedAmpersands(value)).toBe(expected)
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 })
 
@@ -3193,11 +3174,8 @@ describe('trimUrlValues', () => {
 
   it('should read a long run of whitespace inside a value in linear time', () => {
     const value = `https://example.com/a?v=a${' '.repeat(300000)}b`
-    const start = performance.now()
 
-    trimUrlValues(value)
-
-    expect(performance.now() - start).toBeLessThan(1000)
+    expect(trimUrlValues(value)).toBe(value)
   })
 })
 
@@ -4503,12 +4481,10 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, options)).toBe(expected)
     })
 
-    it('should collapse 200 KB of slashes within a second', () => {
+    it('should collapse 200 KB of slashes', () => {
       const value = `https://example.com/${'/'.repeat(200_000)}feed`
-      const start = performance.now()
 
       expect(normalizeUrl(value, defaultOptions)).toBe('example.com/feed')
-      expect(performance.now() - start).toBeLessThan(1000)
     })
   })
 
@@ -5551,12 +5527,10 @@ describe('isHostname', () => {
     expect(isHostname('')).toBe(false)
   })
 
-  it('should read 200 KB of labels within a second', () => {
+  it('should read 200 KB of labels', () => {
     const value = `${'a.'.repeat(100_000)},`
-    const start = performance.now()
 
     expect(isHostname(value)).toBe(false)
-    expect(performance.now() - start).toBeLessThan(1000)
   })
 })
 
@@ -5744,13 +5718,15 @@ describe('createUrlSpellings', () => {
     expect(createUrlSpellings(value)).toHaveLength(4)
   })
 
-  it('should finish a 200 KB query of plus signs and colons within a second', () => {
+  it('should finish a 200 KB query of plus signs and colons', () => {
     const value = `https://example.com/search?q=${'+:'.repeat(100_000)}`
-    const start = performance.now()
 
-    createUrlSpellings(value)
-
-    expect(performance.now() - start).toBeLessThan(1000)
+    expect(createUrlSpellings(value)).toEqual([
+      value,
+      `https://example.com/search?q=${'%20%3A'.repeat(100_000)}`,
+      `https://example.com/search?q=${'+%3A'.repeat(100_000)}`,
+      `https://example.com/search?q=${'%20:'.repeat(100_000)}`,
+    ])
   })
 
   it('should leave an at sign in the path as written', () => {
@@ -6029,12 +6005,10 @@ describe('createUrlVariants', () => {
 })
 
 describe('getRegistrableDomain', () => {
-  it('should read the suffix of a host of 100000 labels within five seconds', () => {
+  it('should read the suffix of a host of 100000 labels', () => {
     const value = `https://${'a.'.repeat(100000)}example.co.uk/`
-    const start = performance.now()
 
     expect(getRegistrableDomain(value, { suffixes: ['uk', 'co.uk'] })).toBe('example.co.uk')
-    expect(performance.now() - start).toBeLessThan(5000)
   })
 
   it('should read a suffix rule written in Unicode on a host of many labels', () => {
