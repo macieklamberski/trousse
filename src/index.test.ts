@@ -15,13 +15,13 @@ describe('index', () => {
     const value = Object.keys(module)
     const missing = value.filter((name) => !(name in entry))
 
-    expect(missing).toEqual([])
+    expect(missing).toHaveLength(0)
   })
 
   it('should export no name of the internal module', () => {
     const value = Object.keys(internal)
     const leaked = value.filter((name) => name in entry)
 
-    expect(leaked).toEqual([])
+    expect(leaked).toHaveLength(0)
   })
 })

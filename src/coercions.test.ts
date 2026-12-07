@@ -330,8 +330,8 @@ describe('coerceArray', () => {
   })
 
   it('should return empty array for null and undefined', () => {
-    expect(coerceArray(null)).toEqual([])
-    expect(coerceArray(undefined)).toEqual([])
+    expect(coerceArray(null)).toHaveLength(0)
+    expect(coerceArray(undefined)).toHaveLength(0)
   })
 
   it('should return empty array as-is', () => {
