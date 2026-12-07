@@ -3040,6 +3040,46 @@ describe('fixEscapedAmpersands', () => {
     expect(fixEscapedAmpersands(value)).toBe(expected)
   })
 
+  it('should fix a numeric ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&#038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference without leading zeros', () => {
+    const value = 'https://example.com/embed?id=1&#38;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an escaped numeric ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&amp;#038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference without leading zeros and a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&%2338;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should keep a fragment that reads like a numeric reference without an ampersand', () => {
+    const value = 'https://example.com/page?id=1#038;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should keep a numeric reference to another character', () => {
+    const value = 'https://example.com/page?id=1&#380;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
   it('should keep a plain ampersand as written', () => {
     const value = 'https://example.com/embed?id=1&autoplay=0'
 
