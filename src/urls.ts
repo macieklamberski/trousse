@@ -1073,12 +1073,12 @@ export const fixMalformedQuery = (url: string): string => {
   return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
 }
 
-const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)0*38;|&(?:amp;)+/g
+const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)(?:0*38|[xX]0*26);|&(?:amp;)+/g
 
 // A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
-// reads as `amp;{name}`. Some publishers write `&#038;` or `&#38;` for `&`, and one escaped
-// twice leaves it raw, where a url parser reads its `#` as the start of the fragment and drops
-// every pair after it. One that percent-encodes its `#` leaves `&%23038;`.
+// reads as `amp;{name}`. Some publishers write `&#038;`, `&#38;` or `&#x26;` for `&`, and one
+// escaped twice leaves it raw, where a url parser reads its `#` as the start of the fragment and
+// drops every pair after it. One that percent-encodes its `#` leaves `&%23038;`.
 export const fixEscapedAmpersands = (url: string): string => {
   return url.replace(escapedAmpersandRegex, '&')
 }
