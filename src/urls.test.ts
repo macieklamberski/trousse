@@ -168,8 +168,8 @@ describe('getPathSegments', () => {
   })
 
   it('should return empty array for the root path', () => {
-    expect(getPathSegments('https://example.com/')).toEqual([])
-    expect(getPathSegments('https://example.com')).toEqual([])
+    expect(getPathSegments('https://example.com/')).toHaveLength(0)
+    expect(getPathSegments('https://example.com')).toHaveLength(0)
   })
 
   it('should accept a URL instance', () => {
@@ -177,7 +177,7 @@ describe('getPathSegments', () => {
   })
 
   it('should return empty array for invalid URLs', () => {
-    expect(getPathSegments('not a url')).toEqual([])
+    expect(getPathSegments('not a url')).toHaveLength(0)
   })
 
   it('should ignore query and hash', () => {
@@ -1419,11 +1419,11 @@ describe('getQueryParamValues', () => {
   it('should return an empty array for a missing parameter', () => {
     const value = new URLSearchParams('limit=10')
 
-    expect(getQueryParamValues(value, 'q')).toEqual([])
+    expect(getQueryParamValues(value, 'q')).toHaveLength(0)
   })
 
   it('should return an empty array for an undefined source', () => {
-    expect(getQueryParamValues(undefined, 'q')).toEqual([])
+    expect(getQueryParamValues(undefined, 'q')).toHaveLength(0)
   })
 
   it.each(rawQueryCases)('should read %s as written with decodeValues off', (url, expected) => {
@@ -1462,7 +1462,7 @@ describe('getQueryParamValues', () => {
   })
 
   it('should return an empty array for an undefined source with decodeValues off', () => {
-    expect(getQueryParamValues(undefined, 'url', { decodeValues: false })).toEqual([])
+    expect(getQueryParamValues(undefined, 'url', { decodeValues: false })).toHaveLength(0)
   })
 
   it('should keep whitespace around a value with trimValues off', () => {
@@ -1691,7 +1691,7 @@ describe('getFragmentParamValues', () => {
   })
 
   it('should return an empty array for an undefined source', () => {
-    expect(getFragmentParamValues(undefined, 't')).toEqual([])
+    expect(getFragmentParamValues(undefined, 't')).toHaveLength(0)
   })
 
   it.each(rawFragmentCases)('should read %s as written with decodeValues off', (url, expected) => {
@@ -1719,7 +1719,7 @@ describe('getFragmentParamValues', () => {
   it('should return an empty array for a url without a fragment with decodeValues off', () => {
     const value = new URL('https://example.com/redirect?url=a%2Bb')
 
-    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toEqual([])
+    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toHaveLength(0)
   })
 
   it('should keep whitespace around a value with trimValues off', () => {
@@ -6020,11 +6020,11 @@ describe('createUrlVariants', () => {
   })
 
   it('should return an empty array for a scheme other than http and https', () => {
-    expect(createUrlVariants('ftp://example.com/feed.xml')).toEqual([])
+    expect(createUrlVariants('ftp://example.com/feed.xml')).toHaveLength(0)
   })
 
   it('should return an empty array for a string that is not a URL', () => {
-    expect(createUrlVariants('not a url')).toEqual([])
+    expect(createUrlVariants('not a url')).toHaveLength(0)
   })
 })
 
