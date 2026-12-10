@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
 import {
   addMissingScheme,
+  collapseSlashRuns,
   composeFragment,
   composeQuery,
   createUrlSpellings,
@@ -45,6 +46,7 @@ import {
   matchesHostPattern,
   normalizeUrl,
   parseUrl,
+  repairUrl,
   resolveFeedScheme,
   resolveUrl,
   stripUrlIgnorableChars,
@@ -3549,82 +3551,12 @@ describe('upgradeScheme', () => {
 })
 
 describe('resolveUrl', () => {
-  const leadingSpaceCases = [
-    [' htp://example.com/feed', 'http://example.com/feed'],
-    [' feed://example.com/feed', 'https://example.com/feed'],
-    [' example.com/feed', 'https://example.com/feed'],
-    ['\thttp:example.com/feed', 'http://example.com/feed'],
-  ]
-
-  it.each(leadingSpaceCases)(
-    'should resolve a URL with surrounding spaces (%s)',
-    (value, expected) => {
-      expect(resolveUrl(`${value} `)).toBe(expected)
-    },
-  )
-
   it('should resolve a relative path whose first segment looks like a scheme', () => {
     const value = '/hp/support'
     const base = 'https://example.com/'
     const expected = 'https://example.com/hp/support'
 
     expect(resolveUrl(value, base)).toBe(expected)
-  })
-
-  describe('HTML entity decoding', () => {
-    it('should decode &amp; to &', () => {
-      const value = 'https://example.com/feed?a=1&amp;b=2'
-      const expected = 'https://example.com/feed?a=1&b=2'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode numeric entities', () => {
-      const value = 'https://example.com/feed&#x3F;query=1'
-      const expected = 'https://example.com/feed?query=1'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode named entities', () => {
-      const value = 'https://example.com/feed?q=a&lt;b'
-      const expected = 'https://example.com/feed?q=a%3Cb'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode entities in path', () => {
-      const value = 'https://example.com/path&amp;name/feed'
-      const expected = 'https://example.com/path&name/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle multiple encoded ampersands', () => {
-      const value = 'https://example.com/feed?a=1&amp;b=2&amp;c=3'
-      const expected = 'https://example.com/feed?a=1&b=2&c=3'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode accented character entities', () => {
-      const value = 'https://example.com/caf&eacute;'
-      const expected = 'https://example.com/caf%C3%A9'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should not decode a query parameter whose name matches an entity', () => {
-      const value = 'https://example.com/feed?id=1&copy=2&reg=us'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should not decode an unterminated entity in the query', () => {
-      const value = 'https://example.com/feed?a=1&sect=2&times=3'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
   })
 
   describe('standard HTTP/HTTPS URLs', () => {
@@ -3669,110 +3601,9 @@ describe('resolveUrl', () => {
 
       expect(resolveUrl(value)).toBe(value)
     })
-
-    it('should strip default HTTPS port', () => {
-      const value = 'https://example.com:443/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should strip default HTTP port', () => {
-      const value = 'http://example.com:80/feed.xml'
-      const expected = 'http://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-  })
-
-  describe('feed scheme resolution', () => {
-    it('should convert feed:// to https://', () => {
-      const value = 'feed://example.com/rss.xml'
-      const expected = 'https://example.com/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should unwrap feed:https:// to https://', () => {
-      const value = 'feed:https://example.com/rss.xml'
-      const expected = 'https://example.com/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should convert rss:// to https://', () => {
-      const value = 'rss://example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-  })
-
-  describe('hostname labels spelled like schemes', () => {
-    it('should keep a label that is a suffix of https', () => {
-      const value = 'https://tp.srgssr.ch/p/srf/embed'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should keep an apex domain spelled like a scheme', () => {
-      const value = 'https://tps.org/a'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should not downgrade https to http', () => {
-      const value = 'https://tp.media/x'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should keep the label on a bare domain', () => {
-      const value = 'ps.w.org/plugin/icon.png'
-      const expected = 'https://ps.w.org/plugin/icon.png'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-  })
-
-  describe('malformed hosts', () => {
-    it('should drop a closing paren after the host', () => {
-      const value = 'https://www.example.org)/'
-      const expected = 'https://www.example.org/'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should collapse doubled dots in the host', () => {
-      const value = 'http://www..example.org/feed'
-      const expected = 'http://www.example.org/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should repair the host of a scheme-relative href with a base', () => {
-      const value = '//example.com)/feed'
-      const base = 'https://example.org/'
-      const expected = 'https://example.com/feed'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
-    it('should keep a leading comma that may be a broken escape', () => {
-      const value = 'https://,cexample.com/'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
   })
 
   describe('scheme-relative URLs', () => {
-    it('should convert // to https:// by default', () => {
-      const value = '//example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should inherit scheme from base URL', () => {
       const value = '//example.com/feed.xml'
       const base = 'http://other.com'
@@ -3784,22 +3615,6 @@ describe('resolveUrl', () => {
     it('should return undefined for invalid scheme-relative URLs', () => {
       expect(resolveUrl('//Users/file.xml')).toBeUndefined()
       expect(resolveUrl('//intranet/feed.xml')).toBeUndefined()
-    })
-  })
-
-  describe('bare domains', () => {
-    it('should add https:// to bare domain', () => {
-      const value = 'example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle localhost', () => {
-      const value = 'localhost:3000/feed.xml'
-      const expected = 'https://localhost:3000/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -3854,13 +3669,6 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, base)).toBe(value)
     })
 
-    it('should convert feed:// URL when base is provided', () => {
-      const value = 'feed://other.com/feed.xml'
-      const expected = 'https://other.com/feed.xml'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
     it('should inherit http from base when resolving relative URL', () => {
       const value = 'feed.xml'
       const expected = 'http://example.com/blog/feed.xml'
@@ -3872,48 +3680,13 @@ describe('resolveUrl', () => {
       expect(resolveUrl('mailto:feed@example.com', base)).toBeUndefined()
       expect(resolveUrl('ftp://example.com/feed.xml', base)).toBeUndefined()
     })
-
-    it('should add scheme to localhost with port when base is provided', () => {
-      const value = 'localhost:8080/feed.xml'
-      const expected = 'https://localhost:8080/feed.xml'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
   })
 
   describe('URL normalization', () => {
-    it('should normalize path segments (/../)', () => {
-      const value = 'https://example.com/a/b/../feed.xml'
-      const expected = 'https://example.com/a/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should normalize path segments (/./)', () => {
-      const value = 'https://example.com/./feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should lowercase hostname', () => {
-      const value = 'https://EXAMPLE.COM/Feed.xml'
-      const expected = 'https://example.com/Feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should preserve path case', () => {
       const value = 'https://example.com/Blog/Feed.XML'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should add trailing slash to root path', () => {
-      const value = 'https://example.com'
-      const expected = 'https://example.com/'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -3960,14 +3733,6 @@ describe('resolveUrl', () => {
       },
     )
 
-    it('should repair an exact scheme missing its colon against a base', () => {
-      const value = 'http//example.org/feed'
-      const base = 'https://example.com/a/'
-      const expected = 'http://example.org/feed'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
     it('should keep a path that starts with a scheme on the base host', () => {
       const value = '/http://other.com/x'
       const base = 'https://example.com/'
@@ -3987,44 +3752,16 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value)).toBe(value)
     })
 
-    it('should handle URLs with unicode in path', () => {
-      const value = 'https://example.com/café/feed'
-      const expected = 'https://example.com/caf%C3%A9/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should handle URLs with special query characters', () => {
       const value = 'https://example.com/feed?q=hello%20world&tag=%23test'
 
       expect(resolveUrl(value)).toBe(value)
     })
 
-    it('should handle URLs with embedded newline', () => {
-      const value = 'https://example.com/feed\n.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle bare domain with very long TLD', () => {
-      const value = 'example.photography/feed'
-      const expected = 'https://example.photography/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should handle URL with empty path segments', () => {
       const value = 'https://example.com//feed//rss.xml'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should apply entity decoding and scheme conversion together', () => {
-      const value = 'feed:https://example.com/feed?x=1&amp;y=2'
-      const expected = 'https://example.com/feed?x=1&y=2'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -4092,27 +3829,6 @@ describe('resolveUrl', () => {
   })
 
   describe('edge cases', () => {
-    it('should trim leading and trailing whitespace', () => {
-      expect(resolveUrl('  https://example.com/feed')).toBe('https://example.com/feed')
-      expect(resolveUrl('https://example.com/feed  ')).toBe('https://example.com/feed')
-    })
-
-    it('should trim a leading U+0085', () => {
-      const value = '\u0085https://example.org/feed'
-      const base = 'https://example.com/'
-      const expected = 'https://example.org/feed'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
-    it('should trim a trailing U+0085', () => {
-      const value = 'https://example.org/feed\u0085'
-      const base = 'https://example.com/'
-      const expected = 'https://example.org/feed'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
     it('should return undefined for a lone U+0085', () => {
       const value = '\u0085'
       const base = 'https://example.com/'
@@ -4120,27 +3836,10 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, base)).toBeUndefined()
     })
 
-    it('should handle tabs and carriage returns in URL', () => {
-      expect(resolveUrl('https://example.com/\tfeed')).toBe('https://example.com/feed')
-      expect(resolveUrl('https://example.com/\rfeed')).toBe('https://example.com/feed')
-    })
-
-    it('should convert backslashes to forward slashes in path', () => {
-      const value = 'https://example.com\\feed\\rss.xml'
-      const expected = 'https://example.com/feed/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should preserve trailing dot in hostname', () => {
       const value = 'https://example.com./feed'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should handle dot segments and excessive parent traversal', () => {
-      expect(resolveUrl('https://example.com/a/./b/../c/feed')).toBe('https://example.com/a/c/feed')
-      expect(resolveUrl('https://example.com/../../../feed')).toBe('https://example.com/feed')
     })
 
     it('should preserve empty path segments', () => {
@@ -4161,18 +3860,228 @@ describe('resolveUrl', () => {
         'https://example.com/feed?filter=a|b',
       )
     })
+  })
 
-    it('should encode null byte in URL path', () => {
-      const value = 'https://example.com/feed\x00.xml'
-      const expected = 'https://example.com/feed%00.xml'
+  it('should return an absolute url as written', () => {
+    const value = 'https://EXAMPLE.com:443/a/../b c'
 
-      expect(resolveUrl(value)).toBe(expected)
+    expect(resolveUrl(value)).toBe(value)
+  })
+
+  it('should return an absolute url as written when a base is given', () => {
+    const value = 'https://example.org/a b'
+    const base = 'https://example.com/'
+
+    expect(resolveUrl(value, base)).toBe(value)
+  })
+
+  it('should resolve a scheme with a single slash against the base host', () => {
+    const value = 'https:/vimeo.com/1'
+    const base = 'https://example.com/a/'
+    const expected = 'https://example.com/vimeo.com/1'
+
+    expect(resolveUrl(value, base)).toBe(expected)
+  })
+
+  it('should resolve an absolute url when the base is invalid', () => {
+    const value = 'https://example.org/feed'
+
+    expect(resolveUrl(value, 'not a url')).toBe(value)
+  })
+
+  it('should return undefined for a scheme-relative url without a base', () => {
+    expect(resolveUrl('//example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a bare domain', () => {
+    expect(resolveUrl('example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a misspelled scheme', () => {
+    expect(resolveUrl('httpss://example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a whitespace-only url', () => {
+    expect(resolveUrl('  ', 'https://example.com/')).toBeUndefined()
+  })
+})
+
+describe('repairUrl', () => {
+  const blankEdgeCases = [
+    [' htp://example.com/feed ', 'http://example.com/feed'],
+    [' feed://example.com/feed ', 'https://example.com/feed'],
+    [' example.com/feed ', 'https://example.com/feed'],
+    ['\thttp:example.com/feed ', 'http://example.com/feed'],
+    ['\u0085https://example.org/feed\u0085', 'https://example.org/feed'],
+  ]
+
+  it.each(blankEdgeCases)('should repair a url with blank edges (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  const entityCases = [
+    ['https://example.com/feed?a=1&amp;b=2&amp;c=3', 'https://example.com/feed?a=1&b=2&c=3'],
+    ['https://example.com/feed&#x3F;query=1', 'https://example.com/feed?query=1'],
+    ['https://example.com/feed?q=a&lt;b', 'https://example.com/feed?q=a<b'],
+    ['https://example.com/caf&eacute;', 'https://example.com/café'],
+  ]
+
+  it.each(entityCases)('should decode one level of entities (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should fix an ampersand escaped twice', () => {
+    const value = 'https://example.com/feed?a=1&amp;amp;b=2'
+    const expected = 'https://example.com/feed?a=1&b=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  const feedSchemeCases = [
+    ['feed://example.com/rss.xml', 'https://example.com/rss.xml'],
+    ['feed:https://example.com/rss.xml', 'https://example.com/rss.xml'],
+    ['rss://example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['feed:https://example.com/feed?x=1&amp;y=2', 'https://example.com/feed?x=1&y=2'],
+  ]
+
+  it.each(feedSchemeCases)('should convert a feed scheme (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should convert a feed scheme when a base is given', () => {
+    const value = 'feed://other.com/feed.xml'
+    const base = 'https://example.com/'
+    const expected = 'https://other.com/feed.xml'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should fix an exact scheme missing its colon against a base', () => {
+    const value = 'http//example.org/feed'
+    const base = 'https://example.com/a/'
+    const expected = 'http://example.org/feed'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  const hostCases = [
+    ['https://www.example.org)/', 'https://www.example.org/'],
+    ['http://www..example.org/feed', 'http://www.example.org/feed'],
+  ]
+
+  it.each(hostCases)('should fix a malformed host (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should fix the host of a scheme-relative url with a base', () => {
+    const value = '//example.com)/feed'
+    const base = 'https://example.org/'
+    const expected = '//example.com/feed'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  const missingSchemeCases = [
+    ['//example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['example.photography/feed', 'https://example.photography/feed'],
+    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
+    ['localhost:3000/feed.xml', 'https://localhost:3000/feed.xml'],
+  ]
+
+  it.each(missingSchemeCases)('should add a missing scheme (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should add a missing scheme to a host with a port when a base is given', () => {
+    const value = 'localhost:8080/feed.xml'
+    const base = 'https://example.com/'
+    const expected = 'https://localhost:8080/feed.xml'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should keep a relative path when a base is given', () => {
+    const value = 'feed/rss.xml'
+    const base = 'https://example.com/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
+  it('should keep a scheme-relative url when a base is given', () => {
+    const value = '//example.com/feed.xml'
+    const base = 'https://example.org/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
+  describe('HTML entity decoding', () => {
+    it('should not decode a query parameter whose name matches an entity', () => {
+      const value = 'https://example.com/feed?id=1&copy=2&reg=us'
+
+      expect(repairUrl(value)).toBe(value)
     })
 
-    it('should handle unicode control characters', () => {
-      expect(resolveUrl('https://example.com/fe\u200Bed')).toBe('https://example.com/fe%E2%80%8Bed')
-      expect(resolveUrl('https://example.com/\u202Efeed')).toBe('https://example.com/%E2%80%AEfeed')
+    it('should not decode an unterminated entity in the query', () => {
+      const value = 'https://example.com/feed?a=1&sect=2&times=3'
+
+      expect(repairUrl(value)).toBe(value)
     })
+  })
+
+  describe('hostname labels spelled like schemes', () => {
+    it('should keep a label that is a suffix of https', () => {
+      const value = 'https://tp.srgssr.ch/p/srf/embed'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an apex domain spelled like a scheme', () => {
+      const value = 'https://tps.org/a'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should not downgrade https to http', () => {
+      const value = 'https://tp.media/x'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+  })
+
+  describe('malformed hosts', () => {
+    it('should keep a leading comma that may be a broken escape', () => {
+      const value = 'https://,cexample.com/'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+  })
+})
+
+describe('collapseSlashRuns', () => {
+  it('should collapse a slash run in the path', () => {
+    const value = 'https://example.com//a///b'
+    const expected = 'https://example.com/a/b'
+
+    expect(collapseSlashRuns(value)).toBe(expected)
+  })
+
+  it('should keep a url carried in the path', () => {
+    const value = 'https://web.archive.org/web/2020/https://example.com/a'
+
+    expect(collapseSlashRuns(value)).toBe(value)
+  })
+
+  it('should keep a url with no slash run', () => {
+    const value = 'https://example.com/a/b?c=//d'
+
+    expect(collapseSlashRuns(value)).toBe(value)
+  })
+
+  it('should keep a value that is not an http url', () => {
+    const value = 'ftp://example.com//a'
+
+    expect(collapseSlashRuns(value)).toBe(value)
   })
 })
 
