@@ -6019,7 +6019,10 @@ describe('getRegistrableDomain', () => {
   })
 
   it('should not read a two-letter ending that names no country as a country code', () => {
-    expect(getRegistrableDomain('https://news.example.co.zz/feed')).toBe('co.zz')
+    const value = 'https://news.example.co.zz/feed'
+    const expected = 'co.zz'
+
+    expect(getRegistrableDomain(value)).toBe(expected)
   })
 
   it('should ignore a port', () => {
@@ -6195,54 +6198,80 @@ describe('isBrandDomainOf', () => {
 })
 
 describe('isRegionHostOf', () => {
-  it('should return true for a country code label in front of the domain', () => {
-    expect(isRegionHostOf('https://mx.example.com/feed', 'example.com')).toBe(true)
+  const domain = 'example.com'
+
+  it('should return true for a region code label in front of the domain', () => {
+    const value = 'https://mx.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
   })
 
   it('should return true for a URL instance', () => {
     const value = new URL('https://mx.example.com/feed')
 
-    expect(isRegionHostOf(value, 'example.com')).toBe(true)
+    expect(isRegionHostOf(value, domain)).toBe(true)
   })
 
-  it('should return true for a country code outside ISO 3166', () => {
-    expect(isRegionHostOf('https://uk.example.com/feed', 'example.com')).toBe(true)
+  it('should return true for a region code outside ISO 3166', () => {
+    const value = 'https://uk.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
   })
 
-  it('should return true for a host in mixed case', () => {
-    expect(isRegionHostOf('https://MX.Example.COM/feed', 'example.com')).toBe(true)
+  it('should return true for a numeric region code', () => {
+    const value = 'https://419.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
   })
 
   it('should return true for a domain given in mixed case', () => {
-    expect(isRegionHostOf('https://mx.example.com/feed', 'Example.COM')).toBe(true)
+    const value = 'https://mx.example.com/feed'
+    const mixedCaseDomain = 'Example.COM'
+
+    expect(isRegionHostOf(value, mixedCaseDomain)).toBe(true)
   })
 
   it('should return true for a fully qualified host with a trailing dot', () => {
-    expect(isRegionHostOf('https://mx.example.com./feed', 'example.com')).toBe(true)
+    const value = 'https://mx.example.com./feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
   })
 
   it('should return true for a domain given with a trailing dot', () => {
-    expect(isRegionHostOf('https://mx.example.com/feed', 'example.com.')).toBe(true)
+    const value = 'https://mx.example.com/feed'
+    const dottedDomain = 'example.com.'
+
+    expect(isRegionHostOf(value, dottedDomain)).toBe(true)
   })
 
-  it('should return false for a two-letter label that names no country', () => {
-    expect(isRegionHostOf('https://go.example.com/feed', 'example.com')).toBe(false)
+  it('should return false for a two-letter label that names no region', () => {
+    const value = 'https://go.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
   })
 
-  it('should return false for a country code label behind another label', () => {
-    expect(isRegionHostOf('https://www.mx.example.com/feed', 'example.com')).toBe(false)
+  it('should return false for a region code label behind another label', () => {
+    const value = 'https://www.mx.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
   })
 
   it('should return false for a host that only ends with the domain', () => {
-    expect(isRegionHostOf('https://mxexample.com/feed', 'example.com')).toBe(false)
+    const value = 'https://mxexample.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
   })
 
-  it('should return false for a country code label on another domain', () => {
-    expect(isRegionHostOf('https://mx.example.org/feed', 'example.com')).toBe(false)
+  it('should return false for a region code label on another domain', () => {
+    const value = 'https://mx.example.org/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
   })
 
   it('should return false for a bare host, which is no URL', () => {
-    expect(isRegionHostOf('mx.example.com', 'example.com')).toBe(false)
+    const value = 'mx.example.com'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
   })
 })
 

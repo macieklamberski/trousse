@@ -1944,8 +1944,7 @@ export const isBrandDomainOf = (
   return isAnyOf(domain.split('.')[0], brands)
 }
 
-// Whether the URL's host is one country code label in front of the domain, as `mx.example.com`.
-// A label naming no country, as `go` in `go.example.com`, is refused.
+// Whether the URL's host is one region code label in front of the domain, as `mx.example.com`.
 export const isRegionHostOf = (url: string | URL, domain: string): boolean => {
   const hostname = getHostname(url)
 
