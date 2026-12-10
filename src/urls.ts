@@ -1,6 +1,6 @@
 import { decodeHTMLStrict } from 'entities'
 import { stripBlankEdges, toPatternList } from './internal.js'
-import { isFunction, isNullish, isString } from './is.js'
+import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
@@ -1291,74 +1291,81 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
   return parsed.href
 }
 
-// Turns a raw reference from markup or user input into the http(s) URL to fetch. It decodes HTML
-// character references, so a second pass can change the URL: a URL that is already final, like a
-// response URL or a Location header, goes through parseUrl instead.
-export const resolveUrl = (url: string, base?: string): string | undefined => {
+// Repairs a raw reference from markup or user input where the broken form has one reading, so the
+// repaired url is safe to write out. It decodes HTML character references, so a second pass can
+// change the url: run it once, on the value as the markup holds it.
+export const repairUrl = (url: string, base?: string): string => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
-  const trimmedUrl = stripBlankEdges(url)
+  let repairedUrl = stripBlankEdges(url)
 
+  // Strict decoding only expands entities with a trailing semicolon, so a query parameter whose
+  // name matches an entity, as in `?id=1&copy=2`, is not turned into `?id=1©=2`.
+  if (repairedUrl.includes('&')) {
+    repairedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
+  }
+
+  repairedUrl = resolveFeedScheme(repairedUrl)
+
+  // With a base, a browser reads an href with no colon before its first `/` as a relative path,
+  // so `tps//x` and `/http://other.com/x` stay on the base host. Only an exact `http` or `https`
+  // then `//`, as in `http//x`, reads as a scheme.
+  if (!base || schemeColonRegex.test(repairedUrl) || missingColonSchemeRegex.test(repairedUrl)) {
+    repairedUrl = fixMalformedScheme(repairedUrl)
+  }
+
+  repairedUrl = fixMalformedHost(repairedUrl)
+
+  // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
+  // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
+  const resolved = base ? parseUrl(repairedUrl, base) : undefined
+
+  if (!base || (resolved && !isHttpUrl(resolved))) {
+    return addMissingScheme(repairedUrl)
+  }
+
+  return repairedUrl
+}
+
+// Joins a relative or protocol-relative reference to the base and answers only with an http(s)
+// url. An absolute url comes back as written, since the parser's href would encode a space and
+// lowercase a host before a caller could read them. It repairs nothing: run repairUrl first.
+export const resolveUrl = (url: string, base?: string): string | undefined => {
   // An empty href would resolve to the base itself.
-  if (!trimmedUrl) {
+  if (!isNonEmptyString(url)) {
     return
   }
 
-  // Fragment-only URLs can only be resolved against a base URL.
-  if (trimmedUrl.startsWith('#') && !base) {
+  const standalone = parseUrl(url)
+
+  // An invalid base fails the parse even for an absolute href, so the href is parsed again alone.
+  const resolved = base ? (parseUrl(url, base) ?? standalone) : standalone
+
+  if (!resolved || !isHttpUrl(resolved)) {
     return
   }
 
-  let resolvedUrl: string | undefined
-
-  // Step 1: Decode HTML entities to recover the intended URL.
-  // URLs in XML/HTML are often entity-encoded (e.g., &amp; for &). Strict decoding only expands
-  // entities with a trailing semicolon, so a query parameter whose name matches an entity (e.g.
-  // `?id=1&copy=2`) is left intact instead of being mangled into `?id=1©=2`.
-  resolvedUrl = trimmedUrl.includes('&') ? decodeHTMLStrict(trimmedUrl) : trimmedUrl
-
-  // Step 2: Convert feed-related schemes.
-  resolvedUrl = resolveFeedScheme(resolvedUrl)
-
-  // Step 3: Fix malformed HTTP/HTTPS schemes. With a base, a browser reads an href with no colon
-  // before its first `/` as a relative path, so `tps//x` and `/http://other.com/x` stay on the
-  // base host. Only an exact `http` or `https` then `//`, as in `http//x`, reads as a scheme.
-  if (!base || schemeColonRegex.test(resolvedUrl) || missingColonSchemeRegex.test(resolvedUrl)) {
-    resolvedUrl = fixMalformedScheme(resolvedUrl)
+  // With a base, `https:/x` is a path on the base host, so only an href the base leaves unchanged
+  // is absolute.
+  if (standalone?.href === resolved.href) {
+    return url
   }
 
-  resolvedUrl = fixMalformedHost(resolvedUrl)
+  return resolved.href
+}
 
-  // Step 4: Resolve relative URLs if base is provided.
-  if (base) {
-    // An invalid base fails the parse even for an absolute href, so the href is parsed again alone.
-    const resolved = parseUrl(resolvedUrl, base) ?? parseUrl(resolvedUrl)
+const pathSlashRunRegex = /^https?:\/\/[^/?#]+(?=\/)[^?#]*\/\//i
 
-    if (!resolved) {
-      return
-    }
-
-    // An absolute http(s) href needs no scheme repair and reparsing it changes nothing, so return
-    // it directly.
-    if (isHttpUrl(resolved)) {
-      return resolved.href
-    }
-
-    resolvedUrl = resolved.href
+// A server answers a run of slashes in the path as one slash, and a reader of the path by position
+// refuses it. A url carried in the path keeps its `//`. Only an http(s) url with a run is
+// reparsed, so every other value stays byte-identical.
+export const collapseSlashRuns = (url: string): string => {
+  if (!pathSlashRunRegex.test(url)) {
+    return url
   }
 
-  // Step 5: Add scheme if missing (handles both // and bare domains).
-  resolvedUrl = addMissingScheme(resolvedUrl)
-
-  // Step 6: Validate and reject non-HTTP(S) schemes.
-  const parsed = parseUrl(resolvedUrl)
-
-  if (!parsed || !isHttpUrl(parsed)) {
-    return
-  }
-
-  return parsed.href
+  return normalizeUrl(url, { collapseSlashes: true })
 }
 
 // The escapes that hold a query's shape stay escaped: a pair separator, the `;` a legacy server

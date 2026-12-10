@@ -94,6 +94,7 @@ export type {
 export {
   addMissingProtocol,
   addMissingScheme,
+  collapseSlashRuns,
   composeFragment,
   composeQuery,
   createUrlSpellings,
@@ -139,6 +140,7 @@ export {
   matchesHostPattern,
   normalizeUrl,
   parseUrl,
+  repairUrl,
   resolveFeedProtocol,
   resolveFeedScheme,
   resolveUrl,
