@@ -6,7 +6,6 @@ import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
 import type {
   HostPattern,
-  HostPredicate,
   NormalizeOptions,
   Nullish,
   ParamOptions,
@@ -1938,22 +1937,22 @@ export const isBrandDomainOf = (
   return isAnyOf(domain.split('.')[0], brands)
 }
 
-// Whether a host is one country code label in front of the domain, as `mx.example.com`, read in
-// any case and without the trailing dot of a fully qualified name. A label naming no country, as
-// `go` in `go.example.com`, is refused. Pure, so a bundler drops a top-level check nothing reads.
-/* @__NO_SIDE_EFFECTS__ */
-export const createRegionHostPredicate = (domain: string): HostPredicate => {
+// Whether the URL's host is one country code label in front of the domain, as `mx.example.com`.
+// A label naming no country, as `go` in `go.example.com`, is refused.
+export const isRegionHostOf = (url: string | URL, domain: string): boolean => {
+  const hostname = getHostname(url)
+
+  if (!hostname) {
+    return false
+  }
+
   const lowerDomain = toLowerDomain(domain)
 
-  return (host) => {
-    const lowerHost = normalizeDomain(host).toLowerCase()
-
-    if (!endsWithDomain(lowerHost, lowerDomain)) {
-      return false
-    }
-
-    return isRegion(lowerHost.slice(0, -lowerDomain.length - 1))
+  if (!endsWithDomain(hostname, lowerDomain)) {
+    return false
   }
+
+  return isRegion(hostname.slice(0, -lowerDomain.length - 1))
 }
 
 /** @deprecated Use `fixMalformedScheme` instead. */

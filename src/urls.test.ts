@@ -4,7 +4,6 @@ import {
   addMissingScheme,
   composeFragment,
   composeQuery,
-  createRegionHostPredicate,
   createUrlSpellings,
   createUrlVariants,
   decodeBase64,
@@ -41,6 +40,7 @@ import {
   isHostOrSubdomainOf,
   isHttpUrl,
   isIpAddress,
+  isRegionHostOf,
   isSubdomainOf,
   isUtf8Binary,
   matchesHostPattern,
@@ -6285,51 +6285,55 @@ describe('isBrandDomainOf', () => {
   })
 })
 
-describe('createRegionHostPredicate', () => {
-  const isRegionHost = createRegionHostPredicate('example.com')
-
+describe('isRegionHostOf', () => {
   it('should return true for a country code label in front of the domain', () => {
-    expect(isRegionHost('mx.example.com')).toBe(true)
+    expect(isRegionHostOf('https://mx.example.com/feed', 'example.com')).toBe(true)
+  })
+
+  it('should return true for a URL instance', () => {
+    const value = new URL('https://mx.example.com/feed')
+
+    expect(isRegionHostOf(value, 'example.com')).toBe(true)
   })
 
   it('should return true for a country code outside ISO 3166', () => {
-    expect(isRegionHost('uk.example.com')).toBe(true)
+    expect(isRegionHostOf('https://uk.example.com/feed', 'example.com')).toBe(true)
   })
 
   it('should return true for a host in mixed case', () => {
-    expect(isRegionHost('MX.Example.COM')).toBe(true)
+    expect(isRegionHostOf('https://MX.Example.COM/feed', 'example.com')).toBe(true)
   })
 
   it('should return true for a domain given in mixed case', () => {
-    const isMixedCaseRegionHost = createRegionHostPredicate('Example.COM')
-
-    expect(isMixedCaseRegionHost('mx.example.com')).toBe(true)
+    expect(isRegionHostOf('https://mx.example.com/feed', 'Example.COM')).toBe(true)
   })
 
   it('should return true for a fully qualified host with a trailing dot', () => {
-    expect(isRegionHost('mx.example.com.')).toBe(true)
+    expect(isRegionHostOf('https://mx.example.com./feed', 'example.com')).toBe(true)
   })
 
   it('should return true for a domain given with a trailing dot', () => {
-    const isDottedRegionHost = createRegionHostPredicate('example.com.')
-
-    expect(isDottedRegionHost('mx.example.com')).toBe(true)
+    expect(isRegionHostOf('https://mx.example.com/feed', 'example.com.')).toBe(true)
   })
 
   it('should return false for a two-letter label that names no country', () => {
-    expect(isRegionHost('go.example.com')).toBe(false)
+    expect(isRegionHostOf('https://go.example.com/feed', 'example.com')).toBe(false)
   })
 
   it('should return false for a country code label behind another label', () => {
-    expect(isRegionHost('www.mx.example.com')).toBe(false)
+    expect(isRegionHostOf('https://www.mx.example.com/feed', 'example.com')).toBe(false)
   })
 
   it('should return false for a host that only ends with the domain', () => {
-    expect(isRegionHost('mxexample.com')).toBe(false)
+    expect(isRegionHostOf('https://mxexample.com/feed', 'example.com')).toBe(false)
   })
 
   it('should return false for a country code label on another domain', () => {
-    expect(isRegionHost('mx.example.org')).toBe(false)
+    expect(isRegionHostOf('https://mx.example.org/feed', 'example.com')).toBe(false)
+  })
+
+  it('should return false for a bare host, which is no URL', () => {
+    expect(isRegionHostOf('mx.example.com', 'example.com')).toBe(false)
   })
 })
 

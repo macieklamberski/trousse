@@ -41,9 +41,6 @@ export type HostPattern = {
   path?: RegExp
 }
 
-// Answers whether a host, as a url carries it, is one the caller takes.
-export type HostPredicate = (host: string) => boolean
-
 // A string is bare query or fragment text, never a url.
 export type ParamSource = URL | URLSearchParams | string
 
