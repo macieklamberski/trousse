@@ -4,6 +4,7 @@ import {
   addMissingScheme,
   composeFragment,
   composeQuery,
+  createRegionHostPredicate,
   createUrlSpellings,
   createUrlVariants,
   decodeBase64,
@@ -6108,6 +6109,10 @@ describe('getRegistrableDomain', () => {
     expect(getRegistrableDomain('https://blog.example.io/feed')).toBe('example.io')
   })
 
+  it('should not read a two-letter ending that names no country as a country code', () => {
+    expect(getRegistrableDomain('https://news.example.co.zz/feed')).toBe('co.zz')
+  })
+
   it('should ignore a port', () => {
     expect(getRegistrableDomain('https://example.com:8080/feed')).toBe('example.com')
     expect(getRegistrableDomain('https://test.domain.co.uk:8080/feed')).toBe('domain.co.uk')
@@ -6271,6 +6276,60 @@ describe('isBrandDomainOf', () => {
     const value = 'not a url'
 
     expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+
+  it('should return false for the brand under a two-letter ending that names no country', () => {
+    const value = 'https://alice.example.co.zz/feed'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+})
+
+describe('createRegionHostPredicate', () => {
+  const isRegionHost = createRegionHostPredicate('example.com')
+
+  it('should return true for a country code label in front of the domain', () => {
+    expect(isRegionHost('mx.example.com')).toBe(true)
+  })
+
+  it('should return true for a country code outside ISO 3166', () => {
+    expect(isRegionHost('uk.example.com')).toBe(true)
+  })
+
+  it('should return true for a host in mixed case', () => {
+    expect(isRegionHost('MX.Example.COM')).toBe(true)
+  })
+
+  it('should return true for a domain given in mixed case', () => {
+    const isMixedCaseRegionHost = createRegionHostPredicate('Example.COM')
+
+    expect(isMixedCaseRegionHost('mx.example.com')).toBe(true)
+  })
+
+  it('should return true for a fully qualified host with a trailing dot', () => {
+    expect(isRegionHost('mx.example.com.')).toBe(true)
+  })
+
+  it('should return true for a domain given with a trailing dot', () => {
+    const isDottedRegionHost = createRegionHostPredicate('example.com.')
+
+    expect(isDottedRegionHost('mx.example.com')).toBe(true)
+  })
+
+  it('should return false for a two-letter label that names no country', () => {
+    expect(isRegionHost('go.example.com')).toBe(false)
+  })
+
+  it('should return false for a country code label behind another label', () => {
+    expect(isRegionHost('www.mx.example.com')).toBe(false)
+  })
+
+  it('should return false for a host that only ends with the domain', () => {
+    expect(isRegionHost('mxexample.com')).toBe(false)
+  })
+
+  it('should return false for a country code label on another domain', () => {
+    expect(isRegionHost('mx.example.org')).toBe(false)
   })
 })
 
