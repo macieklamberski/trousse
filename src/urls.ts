@@ -1,6 +1,7 @@
 import { decodeHTMLStrict } from 'entities'
 import { stripBlankEdges, toPatternList } from './internal.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
+import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
 import type {
@@ -1922,7 +1923,7 @@ export const getRegistrableDomain = (
   }
 
   const [secondLevel, topLevel] = parts.slice(-2)
-  const labels = topLevel.length === 2 && genericSecondLevels.includes(secondLevel) ? 3 : 2
+  const labels = genericSecondLevels.includes(secondLevel) && isRegion(topLevel) ? 3 : 2
 
   return parts.slice(-labels).join('.')
 }
@@ -1941,6 +1942,23 @@ export const isBrandDomainOf = (
   }
 
   return isAnyOf(domain.split('.')[0], brands)
+}
+
+// Whether the URL's host is one region code label in front of the domain, as `mx.example.com`.
+export const isRegionHostOf = (url: string | URL, domain: string): boolean => {
+  const hostname = getHostname(url)
+
+  if (!hostname) {
+    return false
+  }
+
+  const lowerDomain = toLowerDomain(domain)
+
+  if (!endsWithDomain(hostname, lowerDomain)) {
+    return false
+  }
+
+  return isRegion(hostname.slice(0, -lowerDomain.length - 1))
 }
 
 /** @deprecated Use `fixMalformedScheme` instead. */

@@ -134,6 +134,7 @@ export {
   isHostOrSubdomainOf,
   isHttpUrl,
   isIpAddress,
+  isRegionHostOf,
   isSubdomainOf,
   isUtf8Binary,
   matchesHostPattern,
