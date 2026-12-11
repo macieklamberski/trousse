@@ -6025,6 +6025,33 @@ describe('getRegistrableDomain', () => {
     expect(getRegistrableDomain(value)).toBe(expected)
   })
 
+  it('should keep the registrable label under a country ending outside the common labels', () => {
+    expect(getRegistrableDomain('https://www.google.it.ao/url')).toBe('google.it.ao')
+    expect(getRegistrableDomain('https://library.example.ak.us/feed')).toBe('example.ak.us')
+    expect(getRegistrableDomain('https://news.example.gouv.fr/feed')).toBe('example.gouv.fr')
+  })
+
+  it('should not read a common label as an ending under a country that does not list it', () => {
+    const value = 'https://news.example.com.de/feed'
+    const expected = 'com.de'
+
+    expect(getRegistrableDomain(value)).toBe(expected)
+  })
+
+  it('should read every second level as an ending under a wildcard country', () => {
+    const value = 'https://shop.example.np/feed'
+    const expected = 'shop.example.np'
+
+    expect(getRegistrableDomain(value)).toBe(expected)
+  })
+
+  it('should not read an exception to a wildcard country as an ending', () => {
+    const value = 'https://blog.www.ck/feed'
+    const expected = 'www.ck'
+
+    expect(getRegistrableDomain(value)).toBe(expected)
+  })
+
   it('should ignore a port', () => {
     expect(getRegistrableDomain('https://example.com:8080/feed')).toBe('example.com')
     expect(getRegistrableDomain('https://test.domain.co.uk:8080/feed')).toBe('domain.co.uk')

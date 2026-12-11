@@ -1,4 +1,5 @@
 import { decodeHTMLStrict } from 'entities'
+import { countryEndings } from './internal/countryEndings.js'
 import { stripBlankEdges, toPatternList } from './internal.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
@@ -1795,22 +1796,26 @@ export const createUrlSpellings = (url: string): Array<string> => {
   ])
 }
 
-// Two-label public suffixes take the form generic-second-level under a country code: co.uk,
-// com.au, edu.pl. Matching the shape covers the common ones without carrying the list.
-const genericSecondLevels = [
-  'ac',
-  'co',
-  'com',
-  'edu',
-  'go',
-  'gob',
-  'gov',
-  'id',
-  'ne',
-  'net',
-  'or',
-  'org',
-]
+const countryEndingSets = new Map<string, ReadonlySet<string>>()
+
+// Whether the last two labels are a public suffix under a country code, as `co.uk` or `it.ao`, read
+// from the Public Suffix List's rules in `countryEndings`.
+const isCountryEnding = (secondLevel: string, topLevel: string): boolean => {
+  const rule = countryEndings[topLevel]
+
+  if (!rule) {
+    return false
+  }
+
+  let labels = countryEndingSets.get(topLevel)
+
+  if (!labels) {
+    labels = new Set(rule.split(' '))
+    countryEndingSets.set(topLevel, labels)
+  }
+
+  return !labels.has(`!${secondLevel}`) && (labels.has('*') || labels.has(secondLevel))
+}
 
 type SuffixRules = {
   names: Set<string>
@@ -1895,7 +1900,8 @@ const getPublicSuffixLength = (labels: Array<string>, rules: SuffixRules): numbe
 
 // The name a site owner registered, plus its public suffix, so every subdomain of a hosting
 // platform resolves to one name. Never returns more labels than the host it came from. Given
-// `suffixes`, the Public Suffix List rules decide where the suffix starts.
+// `suffixes`, the Public Suffix List rules decide where the suffix starts. Without them, the suffix is
+// the last label, or the last two when the list makes them an ending under a country code.
 export const getRegistrableDomain = (
   url: string | URL,
   options?: RegistrableDomainOptions,
@@ -1923,7 +1929,7 @@ export const getRegistrableDomain = (
   }
 
   const [secondLevel, topLevel] = parts.slice(-2)
-  const labels = genericSecondLevels.includes(secondLevel) && isRegion(topLevel) ? 3 : 2
+  const labels = isCountryEnding(secondLevel, topLevel) ? 3 : 2
 
   return parts.slice(-labels).join('.')
 }
