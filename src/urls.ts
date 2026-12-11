@@ -1928,20 +1928,40 @@ export const getRegistrableDomain = (
   return parts.slice(-labels).join('.')
 }
 
-// Whether the URL's registrable domain is one of the brands under any suffix, as `example` for
-// `alice.example.com.br`, so a site serving one name under many endings needs no list of them.
+const brandSecondLevelRegex = /^[a-z]{2,3}$/
+
+// Whether one of the brands stands in front of the URL's domain ending, as `example` for
+// `alice.example.com.br`, so a site serving one name under many endings needs no list of them. The
+// ending is the last label, or the last two when a label of two or three letters stands before a
+// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `ard`
+// for `www.ard.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
 export const isBrandDomainOf = (
   url: string | URL,
   brands: string | ReadonlyArray<string>,
   options?: RegistrableDomainOptions,
 ): boolean => {
-  const domain = getRegistrableDomain(url, options)
+  if (options?.suffixes) {
+    const domain = getRegistrableDomain(url, options)
 
-  if (!domain || isIpAddress(domain)) {
+    return !!domain && !isIpAddress(domain) && isAnyOf(domain.split('.')[0], brands)
+  }
+
+  const hostname = getHostname(url)?.toLowerCase()
+
+  if (!hostname || isIpAddress(hostname)) {
     return false
   }
 
-  return isAnyOf(domain.split('.')[0], brands)
+  const labels = hostname.split('.')
+  const [secondLevel, topLevel] = labels.slice(-2)
+  const hasTwoLabelEnding =
+    labels.length > 2 && brandSecondLevelRegex.test(secondLevel) && isRegion(topLevel)
+
+  if (hasTwoLabelEnding && isAnyOf(labels.at(-3), brands)) {
+    return true
+  }
+
+  return isAnyOf(labels.at(-2) ?? hostname, brands)
 }
 
 // Whether the URL's host is one region code label in front of the domain, as `mx.example.com`.
