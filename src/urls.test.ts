@@ -6190,6 +6190,37 @@ describe('isBrandDomainOf', () => {
     expect(isBrandDomainOf(value, 'example')).toBe(false)
   })
 
+  it('should return true for the brand under a two-label country ending outside the common labels', () => {
+    const value = 'https://www.example.it.ao/url'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for the brand under a generic ending of any length', () => {
+    const value = 'https://www.example.cat/'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for a brand on a short domain under a country code', () => {
+    const value = 'https://www.ard.de/'
+
+    expect(isBrandDomainOf(value, 'ard')).toBe(true)
+  })
+
+  it('should return true for a short brand under a two-label country ending', () => {
+    const value = 'https://news.bbc.co.uk/'
+
+    expect(isBrandDomainOf(value, 'bbc')).toBe(true)
+  })
+
+  it('should read the ending from suffix rules when given', () => {
+    const value = 'https://alice.example.it.ao/'
+
+    expect(isBrandDomainOf(value, 'example', { suffixes: ['ao'] })).toBe(false)
+    expect(isBrandDomainOf(value, 'example', { suffixes: ['ao', 'it.ao'] })).toBe(true)
+  })
+
   it('should return false for the brand under a two-letter ending that names no country', () => {
     const value = 'https://alice.example.co.zz/feed'
 
