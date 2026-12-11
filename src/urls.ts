@@ -1291,6 +1291,18 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
   return parsed.href
 }
 
+// A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
+// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
+// an ordinary url stays.
+const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
+const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
+const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
+
+// A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
+// can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
+const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
+const strippedDelimiterRegex = /2F|3F|3A/i
+
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
 // repaired url is safe to write out. It decodes HTML character references, so a second pass can
 // change the url: run it once, on the value as the markup holds it.
@@ -1304,6 +1316,25 @@ export const repairUrl = (url: string, base?: string): string => {
   // name matches an entity, as in `?id=1&copy=2`, is not turned into `?id=1©=2`.
   if (repairedUrl.includes('&')) {
     repairedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
+  }
+
+  if (escapedSchemeRegex.test(repairedUrl)) {
+    repairedUrl = repairedUrl
+      .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
+      .replace(escapedPunctuationRegex, '$1')
+  }
+
+  const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
+
+  if (strippedEscapeScheme) {
+    const rest = repairedUrl.slice(strippedEscapeScheme[0].length)
+
+    // With two readings the value is not given a scheme, so no caller reads it as a host.
+    if (strippedDelimiterRegex.test(rest)) {
+      return repairedUrl
+    }
+
+    repairedUrl = `${strippedEscapeScheme[1].toLowerCase()}://${rest}`
   }
 
   repairedUrl = resolveFeedScheme(repairedUrl)

@@ -3965,6 +3965,60 @@ describe('repairUrl', () => {
     expect(repairUrl(value, base)).toBe(expected)
   })
 
+  it('should unescape a url escaped for a JavaScript string', () => {
+    const value = String.raw`http\:\/\/www.example.com\/Browse\/Instruments\/PianoKeyboard.aspx`
+    const expected = 'http://www.example.com/Browse/Instruments/PianoKeyboard.aspx'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape the query of a url escaped for a JavaScript string', () => {
+    const value = String.raw`http\:\/\/www.example.com\/Search\/SearchResults.aspx\?q\=\%22Grand\+Duets\%22\&type\=All`
+    const expected = 'http://www.example.com/Search/SearchResults.aspx?q=%22Grand+Duets%22&type=All'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape a url escaped for JSON', () => {
+    const value = String.raw`https:\/\/blog.example.com\/2023\/10\/23\/post\/`
+    const expected = 'https://blog.example.com/2023/10/23/post/'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a code unit escape in a url escaped for JSON', () => {
+    const value = String.raw`http:\/\/example.com\/wp-content\/uploads\/2022\/12\/\u0438\u0437\u043e-300x158.png`
+    const expected = 'http://example.com/wp-content/uploads/2022/12/изо-300x158.png'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a backslash in a url whose scheme is not escaped', () => {
+    const value = String.raw`https://example.com/a\/b`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should restore a scheme whose percent signs were stripped', () => {
+    const value = 'https3A2F2Fexample.com'
+    const expected = 'https://example.com'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should restore an uppercase http scheme whose percent signs were stripped', () => {
+    const value = 'HTTP3a2f2fexample.net'
+    const expected = 'http://example.net'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should add no scheme to a stripped url with a stripped slash after the host', () => {
+    const value = 'http3A2F2F4.bp.example.com2F-r1PoeRxJJOw2Fs16002Ftiburon1.jpg'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   const hostCases = [
     ['https://www.example.org)/', 'https://www.example.org/'],
     ['http://www..example.org/feed', 'http://www.example.org/feed'],
