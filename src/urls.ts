@@ -12,6 +12,8 @@ import type {
   ParamSource,
   Pattern,
   RegistrableDomainOptions,
+  RepairUrlFn,
+  ResolveUrlFn,
 } from './types.js'
 
 const httpSchemes = ['http:', 'https:']
@@ -1306,7 +1308,7 @@ const strippedDelimiterRegex = /2F|3F|3A/i
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
 // repaired url is safe to write out. It decodes HTML character references, so a second pass can
 // change the url: run it once, on the value as the markup holds it.
-export const repairUrl = (url: string, base?: string): string => {
+export const repairUrl: RepairUrlFn = (url, base) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
@@ -1362,7 +1364,7 @@ export const repairUrl = (url: string, base?: string): string => {
 // Joins a relative or protocol-relative reference to the base and answers only with an http(s)
 // url. An absolute url comes back as written, since the parser's href would encode a space and
 // lowercase a host before a caller could read them. It repairs nothing: run repairUrl first.
-export const resolveUrl = (url: string, base?: string): string | undefined => {
+export const resolveUrl: ResolveUrlFn = (url, base) => {
   // An empty href would resolve to the base itself.
   if (!isNonEmptyString(url)) {
     return

@@ -73,11 +73,13 @@ export { trimString } from './strings.js'
 export { sleep } from './timers.js'
 export type {
   AnyOf,
+  CleanUrlFn,
   DeepOmit,
   HostPattern,
   IsPlainObject,
   LocaleOptions,
   LocaleSegmentOptions,
+  MatchUrlFn,
   MaybePromise,
   NormalizeOptions,
   Nullish,
@@ -87,6 +89,8 @@ export type {
   Pattern,
   QueryParamPredicate,
   RegistrableDomainOptions,
+  RepairUrlFn,
+  ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
   WeightedMimeType,

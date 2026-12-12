@@ -13,3 +13,12 @@ npm add trousse
 ```
 
 In published packages, prefer adding it as a dev dependency and bundling it at build time so it adds no runtime dependency.
+
+## URL hooks
+
+Packages that read urls take the same four hooks, typed by trousse, so one function fits all of them. Every url passes them in this order:
+
+- `RepairUrlFn`, `(url, base?) => string`: repairs the raw string before any parse. `repairUrl` is the default.
+- `ResolveUrlFn`, `(url, base?) => string | undefined`: joins the repaired url to the base and refuses anything but http(s). `resolveUrl` is the default.
+- `MatchUrlFn`, `(url) => string`: turns the resolved url into the form only compared, never written out.
+- `CleanUrlFn`, `(url) => string`: turns the resolved url into the form written to the output.
