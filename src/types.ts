@@ -70,10 +70,10 @@ export type RegistrableDomainOptions = {
 export type QueryParamPredicate = (name: string, value: string | undefined, url: URL) => boolean
 
 // Repairs a raw url string before any parse, as `repairUrl` does.
-export type RepairUrlFn = (url: string, base?: string) => string
+export type RepairUrlFn = (url: string, baseUrl?: string) => string
 
 // Joins a repaired url to the base, answering undefined for anything but an http(s) url.
-export type ResolveUrlFn = (url: string, base?: string) => string | undefined
+export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
 
 // Turns a resolved url into the form only compared, never written out.
 export type MatchUrlFn = (url: string) => string
