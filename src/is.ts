@@ -1,5 +1,4 @@
-// internal.ts imports this module, so the blank set comes from the file it re-exports.
-import { blankCharacterClass } from './internal/blank.js'
+import { blankCharacterClass } from './utils/blank.js'
 
 export const isString = (value: unknown): value is string => {
   // biome-ignore lint/plugin/useTypeofGuard: This is isString.

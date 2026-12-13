@@ -8,7 +8,6 @@ import {
   includesAnyOf,
   isAnyOf,
   isLooseMatch,
-  isSameText,
   startsWithAnyOf,
 } from './matching.js'
 
@@ -321,12 +320,6 @@ describe('isLooseMatch', () => {
     const other = ''
 
     expect(isLooseMatch(value, other)).toBe(true)
-  })
-})
-
-describe('isSameText', () => {
-  it('should be the same function as isLooseMatch', () => {
-    expect(isSameText).toBe(isLooseMatch)
   })
 })
 

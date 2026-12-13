@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { omitEmpty, trimArray } from './arrays.js'
+import { trimArray } from './arrays.js'
 
 describe('trimArray', () => {
   it('should remove undefined values', () => {
@@ -97,11 +97,5 @@ describe('trimArray', () => {
     const keep = (item: unknown) => item !== 'draft'
 
     expect(trimArray(value, { keep, blank: true })).toEqual(expected)
-  })
-})
-
-describe('omitEmpty', () => {
-  it('should be the same function as trimArray', () => {
-    expect(omitEmpty).toBe(trimArray)
   })
 })

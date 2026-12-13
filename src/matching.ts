@@ -1,6 +1,7 @@
-import { stripBlankEdges, toPatternList } from './internal.js'
 import { isNullish, isString } from './is.js'
 import type { Nullish, Pattern } from './types.js'
+import { stripBlankEdges } from './utils/blank.js'
+import { toPatternList } from './utils/patterns.js'
 
 const whitespaceRegex = /\s+/
 // A backslash before `-` or a punctuator the `v` flag reserves when doubled (`&&`, `==`) is a
@@ -114,9 +115,6 @@ export const isLooseMatch = (value: Nullish<string>, other: Nullish<string>): bo
 
   return foldText(value) === foldText(other)
 }
-
-/** @deprecated Use `isLooseMatch` instead. */
-export const isSameText = isLooseMatch
 
 // Returns the entry the value matches, in the entry's own spelling. The parser, foldText by
 // default, folds the value and every entry alike. Exact whitespace takes a custom parser, never a

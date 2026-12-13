@@ -1,6 +1,6 @@
-import { createTrimPredicate } from './internal.js'
 import { isPresent } from './is.js'
 import type { Nullish, TrimOptions } from './types.js'
+import { createTrimPredicate } from './utils/trim.js'
 
 const isFilled = (value: unknown): boolean => {
   // biome-ignore lint/plugin/noEmptyStringTest: value is unknown, so a bare test would also drop 0 and false.
@@ -27,6 +27,3 @@ export const trimArray = <T>(
 
   return result
 }
-
-/** @deprecated Use `trimArray` instead. */
-export const omitEmpty = trimArray

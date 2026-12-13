@@ -1,4 +1,4 @@
-export { omitEmpty, trimArray } from './arrays.js'
+export { trimArray } from '../arrays.js'
 export {
   coerceArray,
   coerceBoolean,
@@ -6,7 +6,18 @@ export {
   coerceNumber,
   coerceSingular,
   coerceString,
-} from './coercions.js'
+} from '../coercions.js'
+export type { LocaleSegmentOptions } from '../deprecated.js'
+export {
+  addMissingProtocol,
+  fixMalformedProtocol,
+  isLocaleSegment,
+  isRegionSegment,
+  isSameText,
+  omitEmpty,
+  resolveFeedProtocol,
+  upgradeProtocol,
+} from '../deprecated.js'
 export {
   archiveExtensions,
   audioExtensions,
@@ -23,7 +34,7 @@ export {
   webAudioExtensions,
   webImageExtensions,
   webVideoExtensions,
-} from './files.js'
+} from '../files.js'
 export {
   isBoolean,
   isFiniteNumber,
@@ -37,18 +48,16 @@ export {
   isPresent,
   isString,
   isValidDate,
-} from './is.js'
-export { isJsonLike, isParseableJson, parseJson } from './json.js'
+} from '../is.js'
+export { isJsonLike, isParseableJson, parseJson } from '../json.js'
 export {
   escapeHtml,
   isLocale,
   isLocaleOrRegion,
-  isLocaleSegment,
   isRegion,
-  isRegionSegment,
   t,
   tx,
-} from './locales.js'
+} from '../locales.js'
 export {
   anyWordMatchesAnyOf,
   endsWithAnyOf,
@@ -58,19 +67,18 @@ export {
   includesAnyOf,
   isAnyOf,
   isLooseMatch,
-  isSameText,
   startsWithAnyOf,
-} from './matching.js'
+} from '../matching.js'
 export {
   createAcceptHeader,
   feedMimeTypes,
   genericFeedMimeTypes,
   genericHtmlMimeTypes,
   htmlMimeTypes,
-} from './mimes.js'
-export { omit, pick, setKey, toMap, trimObject } from './objects.js'
-export { trimString } from './strings.js'
-export { sleep } from './timers.js'
+} from '../mimes.js'
+export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
+export { trimString } from '../strings.js'
+export { sleep } from '../timers.js'
 export type {
   AnyOf,
   CleanUrlFn,
@@ -78,7 +86,6 @@ export type {
   HostPattern,
   IsPlainObject,
   LocaleOptions,
-  LocaleSegmentOptions,
   MatchUrlFn,
   MaybePromise,
   NormalizeOptions,
@@ -94,9 +101,8 @@ export type {
   TrimOptions,
   TrimPredicate,
   WeightedMimeType,
-} from './types.js'
+} from '../types.js'
 export {
-  addMissingProtocol,
   addMissingScheme,
   collapseSlashRuns,
   composeFragment,
@@ -115,7 +121,6 @@ export {
   filterQuery,
   fixEscapedAmpersands,
   fixMalformedHost,
-  fixMalformedProtocol,
   fixMalformedQuery,
   fixMalformedScheme,
   getFragmentParam,
@@ -145,13 +150,11 @@ export {
   normalizeUrl,
   parseUrl,
   repairUrl,
-  resolveFeedProtocol,
   resolveFeedScheme,
   resolveUrl,
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
   trimUrlValues,
-  upgradeProtocol,
   upgradeScheme,
-} from './urls.js'
+} from '../urls.js'
