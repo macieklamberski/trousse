@@ -7,14 +7,9 @@ export {
   coerceSingular,
   coerceString,
 } from '../coercions.js'
-export type { LocaleSegmentOptions } from '../deprecated.js'
 export {
   addMissingProtocol,
   fixMalformedProtocol,
-  isLocaleSegment,
-  isRegionSegment,
-  isSameText,
-  omitEmpty,
   resolveFeedProtocol,
   upgradeProtocol,
 } from '../deprecated.js'

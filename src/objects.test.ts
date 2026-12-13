@@ -302,35 +302,6 @@ describe('trimObject', () => {
     expect(trimObject(value, { keep })).toEqual(expected)
   })
 
-  it('should drop null and undefined when the positional keep accepts them', () => {
-    const value = {
-      id: 1,
-      label: null,
-      author: undefined,
-    }
-    const expected = {
-      id: 1,
-    }
-    const keep = () => true
-
-    expect(trimObject(value, keep)).toEqual(expected)
-  })
-
-  it('should accept the keep predicate as the second argument', () => {
-    const value = {
-      id: 1,
-      label: '',
-      count: 0,
-      title: 'Post',
-    }
-    const expected = {
-      id: 1,
-      title: 'Post',
-    }
-
-    expect(trimObject(value, Boolean)).toEqual(expected)
-  })
-
   it('should drop blank strings with the blank option', () => {
     const value = {
       id: 1,
