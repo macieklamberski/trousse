@@ -1,6 +1,6 @@
-import { createTrimPredicate } from './internal.js'
 import { isFunction, isPresent } from './is.js'
 import type { AnyOf, TrimOptions, TrimPredicate } from './types.js'
+import { createTrimPredicate } from './utils/trim.js'
 
 // Writes the key as an own property. Assigning to `__proto__` sets the prototype instead, which
 // drops a value that is not an object and makes an object's fields inherited.
@@ -57,7 +57,7 @@ export const omit = <T extends object, K extends keyof T>(
 
 type TrimObject = {
   <T extends Record<string, unknown>>(object: T, options?: TrimOptions): AnyOf<T> | undefined
-  /** @deprecated Pass `{ keep }` instead. */
+  /** @deprecated Pass `{ keep }` instead. Removed in 5.0.0. */
   <T extends Record<string, unknown>>(object: T, keep: TrimPredicate): AnyOf<T> | undefined
 }
 

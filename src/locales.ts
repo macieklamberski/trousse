@@ -94,9 +94,3 @@ export const isRegion = (value: string): boolean => {
 export const isLocaleOrRegion = (value: string, options?: LocaleOptions): boolean => {
   return isLocale(value, options) || isRegion(value)
 }
-
-/** @deprecated Use `isLocale` instead. */
-export const isLocaleSegment = isLocale
-
-/** @deprecated Use `isRegion` instead. */
-export const isRegionSegment = isRegion

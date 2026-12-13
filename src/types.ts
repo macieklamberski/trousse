@@ -57,9 +57,6 @@ export type LocaleOptions = {
   underscore?: boolean // False by default, true reads each `_` as `-`, so `fr_FR` checks as `fr-FR`
 }
 
-/** @deprecated Use `LocaleOptions` instead. */
-export type LocaleSegmentOptions = LocaleOptions
-
 export type RegistrableDomainOptions = {
   suffixes?: ReadonlyArray<string> // Public Suffix List rules, cached per array, so never mutate it
 }
@@ -86,7 +83,7 @@ export type CleanUrlFn = (url: string) => string
 // See: https://www.rfc-editor.org/rfc/rfc3987.
 export type NormalizeOptions = {
   stripScheme?: boolean // Strip the scheme, so http and https compare the same
-  /** @deprecated Use `stripScheme` instead, which wins when both are set. */
+  /** @deprecated Use `stripScheme` instead, which wins when both are set. Removed in 5.0.0. */
   stripProtocol?: boolean
   stripHostTrailingDot?: boolean // example.com. → example.com, the DNS absolute form, RFC 1034 §3.1
   stripAuthentication?: boolean // Strip user:pass@, RFC 3986 §3.2.1, RFC 9110 §4.2.4

@@ -1,5 +1,4 @@
 import { decodeHTMLStrict } from 'entities'
-import { stripBlankEdges, toPatternList } from './internal.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
@@ -15,6 +14,8 @@ import type {
   RepairUrlFn,
   ResolveUrlFn,
 } from './types.js'
+import { stripBlankEdges } from './utils/blank.js'
+import { toPatternList } from './utils/patterns.js'
 
 const httpSchemes = ['http:', 'https:']
 
@@ -2013,15 +2014,3 @@ export const isRegionHostOf = (url: string | URL, domain: string): boolean => {
 
   return isRegion(hostname.slice(0, -lowerDomain.length - 1))
 }
-
-/** @deprecated Use `fixMalformedScheme` instead. */
-export const fixMalformedProtocol = fixMalformedScheme
-
-/** @deprecated Use `resolveFeedScheme` instead. */
-export const resolveFeedProtocol = resolveFeedScheme
-
-/** @deprecated Use `addMissingScheme` instead. */
-export const addMissingProtocol = addMissingScheme
-
-/** @deprecated Use `upgradeScheme` instead. */
-export const upgradeProtocol = upgradeScheme
