@@ -12,6 +12,8 @@ import type {
   ParamSource,
   Pattern,
   RegistrableDomainOptions,
+  RepairUrlFn,
+  ResolveUrlFn,
 } from './types.js'
 
 const httpSchemes = ['http:', 'https:']
@@ -1306,7 +1308,7 @@ const strippedDelimiterRegex = /2F|3F|3A/i
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
 // repaired url is safe to write out. It decodes HTML character references, so a second pass can
 // change the url: run it once, on the value as the markup holds it.
-export const repairUrl = (url: string, base?: string): string => {
+export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
@@ -1342,7 +1344,7 @@ export const repairUrl = (url: string, base?: string): string => {
   // With a base, a browser reads an href with no colon before its first `/` as a relative path,
   // so `tps//x` and `/http://other.com/x` stay on the base host. Only an exact `http` or `https`
   // then `//`, as in `http//x`, reads as a scheme.
-  if (!base || schemeColonRegex.test(repairedUrl) || missingColonSchemeRegex.test(repairedUrl)) {
+  if (!baseUrl || schemeColonRegex.test(repairedUrl) || missingColonSchemeRegex.test(repairedUrl)) {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
@@ -1350,9 +1352,9 @@ export const repairUrl = (url: string, base?: string): string => {
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
   // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
-  const resolved = base ? parseUrl(repairedUrl, base) : undefined
+  const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
 
-  if (!base || (resolved && !isHttpUrl(resolved))) {
+  if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
     return addMissingScheme(repairedUrl)
   }
 
@@ -1362,7 +1364,7 @@ export const repairUrl = (url: string, base?: string): string => {
 // Joins a relative or protocol-relative reference to the base and answers only with an http(s)
 // url. An absolute url comes back as written, since the parser's href would encode a space and
 // lowercase a host before a caller could read them. It repairs nothing: run repairUrl first.
-export const resolveUrl = (url: string, base?: string): string | undefined => {
+export const resolveUrl: ResolveUrlFn = (url, baseUrl) => {
   // An empty href would resolve to the base itself.
   if (!isNonEmptyString(url)) {
     return
@@ -1371,7 +1373,7 @@ export const resolveUrl = (url: string, base?: string): string | undefined => {
   const standalone = parseUrl(url)
 
   // An invalid base fails the parse even for an absolute href, so the href is parsed again alone.
-  const resolved = base ? (parseUrl(url, base) ?? standalone) : standalone
+  const resolved = baseUrl ? (parseUrl(url, baseUrl) ?? standalone) : standalone
 
   if (!resolved || !isHttpUrl(resolved)) {
     return
