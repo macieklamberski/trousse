@@ -1654,7 +1654,7 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
     result = parsed.origin
   }
 
-  if (options.stripScheme ?? options.stripProtocol) {
+  if (options.stripScheme) {
     result = result.replace(schemePrefixRegex, '')
   }
 

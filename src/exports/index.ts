@@ -8,12 +8,6 @@ export {
   coerceString,
 } from '../coercions.js'
 export {
-  addMissingProtocol,
-  fixMalformedProtocol,
-  resolveFeedProtocol,
-  upgradeProtocol,
-} from '../deprecated.js'
-export {
   archiveExtensions,
   audioExtensions,
   codeExtensions,
