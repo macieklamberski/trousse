@@ -6673,28 +6673,42 @@ describe('parseHttpUrl', () => {
 describe('getWwwPair', () => {
   it('should pair a bare host with its www form', () => {
     const value = 'example.com'
-    const expected: [string, string] = ['example.com', 'www.example.com']
+    const expected = ['example.com', 'www.example.com']
 
     expect(getWwwPair(value)).toEqual(expected)
   })
 
   it('should pair a www host with its bare form, bare first', () => {
     const value = 'www.example.com'
-    const expected: [string, string] = ['example.com', 'www.example.com']
+    const expected = ['example.com', 'www.example.com']
 
     expect(getWwwPair(value)).toEqual(expected)
   })
 
   it('should lowercase the host', () => {
     const value = 'WWW.Example.com'
-    const expected: [string, string] = ['example.com', 'www.example.com']
+    const expected = ['example.com', 'www.example.com']
 
     expect(getWwwPair(value)).toEqual(expected)
   })
 
-  it('should keep www when only the top-level domain would remain', () => {
+  it('should return only the host when only the top-level domain would remain', () => {
     const value = 'www.com'
-    const expected: [string, string] = ['www.com', 'www.www.com']
+    const expected = ['www.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for an IP address', () => {
+    const value = '127.0.0.1'
+    const expected = ['127.0.0.1']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for a single label', () => {
+    const value = 'localhost'
+    const expected = ['localhost']
 
     expect(getWwwPair(value)).toEqual(expected)
   })
