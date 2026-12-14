@@ -26,10 +26,6 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./testing": {
-      "types": "./dist/testing.d.ts",
-      "default": "./dist/testing.js"
-    },
     "./package.json": "./package.json"
   },
   "files": [
@@ -40,7 +36,7 @@
   },
   "scripts": {
     "prepare": "lefthook install",
-    "build": "tsdown --entry.index src/exports/index.ts --entry.testing src/exports/testing.ts --format esm --dts --clean --unbundle --no-fixed-extension --root src",
+    "build": "tsdown --entry.index src/exports/index.ts --format esm --dts --clean --unbundle --no-fixed-extension --root src",
     "test": "bun test"
   },
   "devDependencies": {

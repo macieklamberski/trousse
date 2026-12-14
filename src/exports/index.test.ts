@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import * as entry from './index.js'
-import * as testingEntry from './testing.js'
 
 const sourceDirectory = join(import.meta.dirname, '..')
 const utilsDirectory = join(sourceDirectory, 'utils')
@@ -28,13 +27,6 @@ describe('index', () => {
   it.each(utilFiles)('should export no name of utils/%s', async (file) => {
     const module = await import(join(utilsDirectory, file))
     const value = Object.keys(module)
-    const leaked = value.filter((name) => name in entry)
-
-    expect(leaked).toHaveLength(0)
-  })
-
-  it('should export no name of the testing entry', () => {
-    const value = Object.keys(testingEntry)
     const leaked = value.filter((name) => name in entry)
 
     expect(leaked).toHaveLength(0)
