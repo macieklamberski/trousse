@@ -9,8 +9,8 @@ import type {
   ComposedResolveUrlFn,
   ComposedUrlHooks,
   MatchedUrl,
-  ReadUrl,
   RepairedUrl,
+  ResolvedUrl,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
@@ -70,12 +70,12 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
   }
 }
 
-const keepHttpUrl = (url: string | undefined): ReadUrl | undefined => {
+const keepHttpUrl = (url: string | undefined): ResolvedUrl | undefined => {
   if (!url || !isHttpUrl(url)) {
     return
   }
 
-  return url as ReadUrl
+  return url as ResolvedUrl
 }
 
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
@@ -149,7 +149,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
   const cleanUrl: ComposedCleanUrlFn = (url) => {
     if (!cleanUrlFn) {
-      return url as ReadUrl
+      return url as ResolvedUrl
     }
 
     const answer = callUrlHook({
@@ -161,7 +161,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       promisedAnswer: url,
     })
 
-    return answer as ReadUrl
+    return answer as ResolvedUrl
   }
 
   return {

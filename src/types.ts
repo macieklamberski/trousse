@@ -79,13 +79,13 @@ export type RawUrl = UrlStage<'raw'>
 export type RepairedUrl = UrlStage<'repaired'>
 
 // A url the composed hooks resolved to an absolute http(s) url. Only composeUrlHooks returns one.
-export type ReadUrl = UrlStage<'read'>
+export type ResolvedUrl = UrlStage<'read'>
 
 // The match hook's answer, a form only compared with another MatchedUrl, never written out.
 export type MatchedUrl = UrlStage<'matched'>
 
 // A string the repair step accepts: anything but a url a hook already answered with.
-export type RepairInput<TUrl extends string> = TUrl extends RepairedUrl | ReadUrl | MatchedUrl
+export type RepairInput<TUrl extends string> = TUrl extends RepairedUrl | ResolvedUrl | MatchedUrl
   ? never
   : TUrl
 
@@ -127,16 +127,16 @@ export type ComposedRepairUrlFn = <TUrl extends string>(
   baseUrl?: string,
 ) => RepairedUrl
 
-export type ComposedResolveUrlFn = (url: string, baseUrl?: string) => ReadUrl | undefined
+export type ComposedResolveUrlFn = (url: string, baseUrl?: string) => ResolvedUrl | undefined
 
 export type ComposedRepairAndResolveUrlFn = <TUrl extends string>(
   url: TUrl & RepairInput<TUrl>,
   baseUrl?: string,
-) => ReadUrl | undefined
+) => ResolvedUrl | undefined
 
 export type ComposedMatchUrlFn = (url: string) => MatchedUrl
 
-export type ComposedCleanUrlFn = (url: string) => ReadUrl
+export type ComposedCleanUrlFn = (url: string) => ResolvedUrl
 
 // The inputs take any string a hook has not answered with yet, so a caller holding plain strings
 // compiles. Annotate the result as BrandedUrlHooks to require the branded inputs.
@@ -150,13 +150,16 @@ export type ComposedUrlHooks = {
 
 export type BrandedRepairUrlFn = (url: RawUrl, baseUrl?: string) => RepairedUrl
 
-export type BrandedResolveUrlFn = (url: RepairedUrl, baseUrl?: string) => ReadUrl | undefined
+export type BrandedResolveUrlFn = (url: RepairedUrl, baseUrl?: string) => ResolvedUrl | undefined
 
-export type BrandedRepairAndResolveUrlFn = (url: RawUrl, baseUrl?: string) => ReadUrl | undefined
+export type BrandedRepairAndResolveUrlFn = (
+  url: RawUrl,
+  baseUrl?: string,
+) => ResolvedUrl | undefined
 
-export type BrandedMatchUrlFn = (url: ReadUrl) => MatchedUrl
+export type BrandedMatchUrlFn = (url: ResolvedUrl) => MatchedUrl
 
-export type BrandedCleanUrlFn = (url: ReadUrl) => ReadUrl
+export type BrandedCleanUrlFn = (url: ResolvedUrl) => ResolvedUrl
 
 // The composed hooks with every input branded, for a package whose readers return RawUrl.
 export type BrandedUrlHooks = {
