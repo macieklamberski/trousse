@@ -1,4 +1,4 @@
-import { includesAnyOf, isAnyOf } from './matching.js'
+import { isAnyOf } from './matching.js'
 import { foldUri } from './urls.js'
 
 // A registered relation name equals its IANA IRI form (RFC 4287 §4.2.7.2) and compares
@@ -10,7 +10,8 @@ export const isRelation = (rel: string, name: string): boolean => {
   }
 
   // Only a rel naming the IANA path can fold to the IRI, so any other rel skips the parse.
-  if (!includesAnyOf(rel, 'iana.org/assignments/relation/')) {
+  // biome-ignore lint/plugin/useCaseFoldedAffix: Runs on every link, and includesAnyOf costs 5x more here.
+  if (!rel.toLowerCase().includes('iana.org/assignments/relation/')) {
     return false
   }
 
