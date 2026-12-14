@@ -270,26 +270,6 @@ describe('composeUrlHooks', () => {
     expect(resolveRepaired(value, baseUrl)).toBe(expected)
   })
 
-  it('should read every link of a reader against its base', () => {
-    const value = 'feed.xml'
-    const reader = composeUrlHooks({}).createReader(baseUrl)
-    const expected = 'https://example.org/blog/feed.xml'
-
-    expect(reader(value)).toBe(expected)
-  })
-
-  it('should carry the base on the reader', () => {
-    const reader = composeUrlHooks({}).createReader(baseUrl)
-
-    expect(reader.baseUrl).toBe(baseUrl)
-  })
-
-  it('should read a missing link as nothing', () => {
-    const reader = composeUrlHooks({}).createReader(baseUrl)
-
-    expect(reader(undefined)).toBeUndefined()
-  })
-
   it('should keep the url when no matchUrlFn is set', () => {
     const value = 'https://example.com//feed.xml'
     const { matchUrl } = composeUrlHooks({})

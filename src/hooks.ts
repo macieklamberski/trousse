@@ -2,13 +2,11 @@ import { isFunction, isObject } from './is.js'
 import type {
   CleanUrlFn,
   ComposeUrlHooks,
-  CreateUrlReader,
   MatchUrlFn,
   RepairUrlFn,
   ResolveUrlFn,
   UrlHookName,
   UrlHookThrowFn,
-  UrlReader,
 } from './types.js'
 import { isHttpUrl, repairUrl, resolveUrl } from './urls.js'
 
@@ -121,20 +119,6 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
     return resolveRepaired(repair(url, baseUrl), baseUrl)
   }
 
-  const createReader: CreateUrlReader = (baseUrl) => {
-    const reader: UrlReader = (url) => {
-      if (!url) {
-        return
-      }
-
-      return readUrl(url, baseUrl)
-    }
-
-    reader.baseUrl = baseUrl
-
-    return reader
-  }
-
   const matchUrl: MatchUrlFn = (url) => {
     if (!matchUrlFn) {
       return url
@@ -173,7 +157,6 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
     repair,
     resolveRepaired,
     readUrl,
-    createReader,
     matchUrl,
     cleanUrl,
   }

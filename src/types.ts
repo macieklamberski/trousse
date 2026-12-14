@@ -97,19 +97,10 @@ export type UrlHooks = {
   onThrow?: UrlHookThrowFn // With it a throw is reported and counts as answering the input. Without it a throw reaches the caller
 }
 
-// Reads one url against a fixed base, carrying that base.
-export type UrlReader = {
-  (url: string | undefined): string | undefined
-  baseUrl?: string
-}
-
-export type CreateUrlReader = (baseUrl?: string) => UrlReader
-
 export type ComposedUrlHooks = {
   repair: RepairUrlFn
   resolveRepaired: ResolveUrlFn
   readUrl: ResolveUrlFn
-  createReader: CreateUrlReader
   matchUrl: MatchUrlFn
   cleanUrl: CleanUrlFn
 }

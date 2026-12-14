@@ -85,7 +85,6 @@ export type {
   CleanUrlFn,
   ComposedUrlHooks,
   ComposeUrlHooks,
-  CreateUrlReader,
   DeepOmit,
   HostPattern,
   IsPlainObject,
@@ -108,7 +107,6 @@ export type {
   UrlHooks,
   UrlHookThrowFn,
   UrlHookThrowInfo,
-  UrlReader,
   WeightedMimeType,
 } from '../types.js'
 export {
