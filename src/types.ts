@@ -66,6 +66,29 @@ export type RegistrableDomainOptions = {
 // stripWww shortened arrives without its `www.`.
 export type QueryParamPredicate = (name: string, value: string | undefined, url: URL) => boolean
 
+declare const urlStage: unique symbol
+
+// One key with a different literal per stage, so no stage is assignable to another, and each is
+// still a string wherever a plain string is read.
+type UrlStage<TStage extends string> = string & { readonly [urlStage]: TStage }
+
+// A url string as an attribute, a payload or a caller handed it, before any hook ran.
+export type RawUrl = UrlStage<'raw'>
+
+// A url the repair hook answered with, not yet resolved, so never repaired again.
+export type RepairedUrl = UrlStage<'repaired'>
+
+// A url the composed hooks resolved to an absolute http(s) url. Only composeUrlHooks returns one.
+export type ReadUrl = UrlStage<'read'>
+
+// The match hook's answer, a form only compared with another MatchedUrl, never written out.
+export type MatchedUrl = UrlStage<'matched'>
+
+// A string the repair step accepts: anything but a url a hook already answered with.
+export type RepairInput<TUrl extends string> = TUrl extends RepairedUrl | ReadUrl | MatchedUrl
+  ? never
+  : TUrl
+
 // Repairs a raw url string before any parse, as `repairUrl` does.
 export type RepairUrlFn = (url: string, baseUrl?: string) => string
 
@@ -99,12 +122,49 @@ export type UrlHooks = {
   onThrow?: UrlHookThrowFn
 }
 
+export type ComposedRepairUrlFn = <TUrl extends string>(
+  url: TUrl & RepairInput<TUrl>,
+  baseUrl?: string,
+) => RepairedUrl
+
+export type ComposedResolveUrlFn = (url: string, baseUrl?: string) => ReadUrl | undefined
+
+export type ComposedRepairAndResolveUrlFn = <TUrl extends string>(
+  url: TUrl & RepairInput<TUrl>,
+  baseUrl?: string,
+) => ReadUrl | undefined
+
+export type ComposedMatchUrlFn = (url: string) => MatchedUrl
+
+export type ComposedCleanUrlFn = (url: string) => ReadUrl
+
+// The inputs take any string a hook has not answered with yet, so a caller holding plain strings
+// compiles. Annotate the result as BrandedUrlHooks to require the branded inputs.
 export type ComposedUrlHooks = {
-  repairUrl: RepairUrlFn
-  resolveUrl: ResolveUrlFn // Takes a repaired url
-  repairAndResolveUrl: ResolveUrlFn
-  matchUrl: MatchUrlFn
-  cleanUrl: CleanUrlFn
+  repairUrl: ComposedRepairUrlFn
+  resolveUrl: ComposedResolveUrlFn // Takes a repaired url
+  repairAndResolveUrl: ComposedRepairAndResolveUrlFn
+  matchUrl: ComposedMatchUrlFn
+  cleanUrl: ComposedCleanUrlFn
+}
+
+export type BrandedRepairUrlFn = (url: RawUrl, baseUrl?: string) => RepairedUrl
+
+export type BrandedResolveUrlFn = (url: RepairedUrl, baseUrl?: string) => ReadUrl | undefined
+
+export type BrandedRepairAndResolveUrlFn = (url: RawUrl, baseUrl?: string) => ReadUrl | undefined
+
+export type BrandedMatchUrlFn = (url: ReadUrl) => MatchedUrl
+
+export type BrandedCleanUrlFn = (url: ReadUrl) => ReadUrl
+
+// The composed hooks with every input branded, for a package whose readers return RawUrl.
+export type BrandedUrlHooks = {
+  repairUrl: BrandedRepairUrlFn
+  resolveUrl: BrandedResolveUrlFn
+  repairAndResolveUrl: BrandedRepairAndResolveUrlFn
+  matchUrl: BrandedMatchUrlFn
+  cleanUrl: BrandedCleanUrlFn
 }
 
 // See: https://www.rfc-editor.org/rfc/rfc3986.
@@ -140,4 +200,46 @@ export type TrimPredicate = (value: unknown) => boolean
 export type TrimOptions = {
   keep?: TrimPredicate // Keeps a value when it returns true, after null and undefined are dropped
   blank?: boolean // Also drops a string that is empty or only whitespace
+}
+
+export type UrlCanaryOptions = {
+  hasMarker?: boolean // False by default, true adds a query marker to every url the hooks resolve
+  isMinted?: (url: string) => boolean // A url the package builds itself, which no hook is handed
+}
+
+export type UrlCanaryFinding = {
+  kind: 'bypass' | 'doubleRepair'
+  url: string
+  path: string // Where the check found it: a path into the output, `seen[0]` or `repairUrlFn`
+  input?: string // The raw url the repair hook was first handed, or the input text around the url
+}
+
+export type UrlCanaryCheckOptions = {
+  seen?: ReadonlyArray<string> // Values a package compared or looked up, which a hook must answer
+  input?: string // The package input, to show where a bypassed url came from
+}
+
+export type UrlCanaryCheckFn = (
+  output: unknown,
+  options?: UrlCanaryCheckOptions,
+) => Array<UrlCanaryFinding>
+
+export type UrlCanaryWrapFn = (hooks?: UrlHooks) => UrlHooks
+
+export type UrlCanary = {
+  hooks: UrlHooks // The default hooks, wrapped
+  wrapHooks: UrlCanaryWrapFn // Wraps a caller's hooks, so they still run under the canary
+  check: UrlCanaryCheckFn
+  reset: () => void
+}
+
+export type UrlCoverageOptions = {
+  lcov: string // The text of an lcov report
+  sources: Record<string, string> // Each source file's text, keyed by its `SF:` path in the report
+}
+
+export type UncoveredUrlLine = {
+  file: string
+  line: number
+  text: string
 }

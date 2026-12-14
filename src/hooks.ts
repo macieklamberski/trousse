@@ -2,11 +2,15 @@ import { isFunction, isNonEmptyString, isObject } from './is.js'
 import { t } from './locales.js'
 import locales from './locales.json' with { type: 'json' }
 import type {
-  CleanUrlFn,
+  ComposedCleanUrlFn,
+  ComposedMatchUrlFn,
+  ComposedRepairAndResolveUrlFn,
+  ComposedRepairUrlFn,
+  ComposedResolveUrlFn,
   ComposedUrlHooks,
-  MatchUrlFn,
-  RepairUrlFn,
-  ResolveUrlFn,
+  MatchedUrl,
+  ReadUrl,
+  RepairedUrl,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
@@ -66,12 +70,12 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
   }
 }
 
-const keepHttpUrl = (url: string | undefined): string | undefined => {
+const keepHttpUrl = (url: string | undefined): ReadUrl | undefined => {
   if (!url || !isHttpUrl(url)) {
     return
   }
 
-  return url
+  return url as ReadUrl
 }
 
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
@@ -88,7 +92,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     onThrow,
   } = hooks
 
-  const repair: RepairUrlFn = (url, baseUrl) => {
+  const repair: ComposedRepairUrlFn = (url, baseUrl) => {
     const answer = callUrlHook({
       call: () => repairUrlFn(url, baseUrl),
       hook: 'repairUrlFn',
@@ -98,10 +102,10 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       promisedAnswer: url,
     })
 
-    return answer
+    return answer as RepairedUrl
   }
 
-  const resolve: ResolveUrlFn = (url, baseUrl) => {
+  const resolve: ComposedResolveUrlFn = (url, baseUrl) => {
     const answer = callUrlHook({
       call: () => resolveUrlFn(url, baseUrl),
       hook: 'resolveUrlFn',
@@ -116,8 +120,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
   // A blank repair drops the url before any resolve hook sees it, since a resolver that joins it
   // to the base would answer with the page itself.
-  const repairAndResolveUrl: ResolveUrlFn = (url, baseUrl) => {
-    const repaired = repair(url, baseUrl)
+  const repairAndResolveUrl: ComposedRepairAndResolveUrlFn = (url, baseUrl) => {
+    const repaired = repair<string>(url, baseUrl)
 
     if (!isNonEmptyString(repaired)) {
       return
@@ -126,9 +130,9 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     return resolve(repaired, baseUrl)
   }
 
-  const matchUrl: MatchUrlFn = (url) => {
+  const matchUrl: ComposedMatchUrlFn = (url) => {
     if (!matchUrlFn) {
-      return url
+      return url as MatchedUrl
     }
 
     const answer = callUrlHook({
@@ -140,12 +144,12 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       promisedAnswer: url,
     })
 
-    return answer
+    return answer as MatchedUrl
   }
 
-  const cleanUrl: CleanUrlFn = (url) => {
+  const cleanUrl: ComposedCleanUrlFn = (url) => {
     if (!cleanUrlFn) {
-      return url
+      return url as ReadUrl
     }
 
     const answer = callUrlHook({
@@ -157,7 +161,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       promisedAnswer: url,
     })
 
-    return answer
+    return answer as ReadUrl
   }
 
   return {
