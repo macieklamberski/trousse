@@ -687,12 +687,19 @@ const deadHrefs = [
   ' ',
   '#',
   ' # ',
+  '\x01#',
   'javascript:void(0)',
   'JavaScript:void(0)',
   '\x01javascript:void(0)',
   'java\tscript:void(0)',
 ]
-const liveHrefs = ['#top', 'https://example.com/', '/feed', 'java script:void(0)']
+const liveHrefs = [
+  '#top',
+  'https://example.com/',
+  '/feed',
+  'java script:void(0)',
+  '\u00a0', // A browser keeps an NBSP, so it is a relative path
+]
 
 describe('isDeadHref', () => {
   it.each(deadHrefs)('should return true for %p', (value) => {
@@ -1233,6 +1240,12 @@ describe('encodePathSegment', () => {
 })
 
 describe('getQueryParam', () => {
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/page??utm_source=feed')
+
+    expect(getQueryParam(value, 'utm_source')).toBe('feed')
+  })
+
   it('should read a parameter by its name', () => {
     const value = new URLSearchParams('v=dQw4w9WgXcQ')
 
@@ -1588,6 +1601,12 @@ describe('getQueryParams', () => {
 })
 
 describe('getFragmentParam', () => {
+  it('should read past a question mark opening the fragment without decoding values', () => {
+    const value = new URL('https://example.com/watch#?t=30')
+
+    expect(getFragmentParam(value, 't', { decodeValues: false })).toBe('30')
+  })
+
   it('should read the fragment of a url', () => {
     const value = new URL('https://example.com/watch?t=10#t=30')
 
@@ -6498,6 +6517,21 @@ describe('filterQuery', () => {
   it('should return an empty string for a url with no query', () => {
     const value = new URL('https://example.com/embed')
     const expected = ''
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should hand the predicate a non-UTF-8 escape as written', () => {
+    const value = new URL('https://example.com/embed?%E9=1&file=a.ts')
+    const isKeptName = (name: string) => name === '%E9'
+    const expected = '?%E9=1'
+
+    expect(filterQuery(value, isKeptName)).toBe(expected)
+  })
+
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/embed??file=a.ts&utm_source=feed')
+    const expected = '??file=a.ts'
 
     expect(filterQuery(value, isKept)).toBe(expected)
   })
