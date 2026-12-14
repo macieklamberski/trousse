@@ -208,5 +208,12 @@ describe('createUrlCanary', () => {
 
       expect(canary.check(value)).toHaveLength(0)
     })
+
+    it('should check a url holding a long run of colons', () => {
+      const canary = createUrlCanary()
+      const value = { link: `https://example.org/wiki/${':'.repeat(140_000)}/wiki/File:Clip.webm` }
+
+      expect(canary.check(value)).toHaveLength(1)
+    })
   })
 })

@@ -17,7 +17,8 @@ const markerName = 'trousse-canary'
 const markerRegex = /[?&]trousse-canary=\d+(?=[&#]|$)/
 
 const embeddedUrlRegex = /https?:\/\/[^\s"'<>`]+/gi
-const trailingPunctuationRegex = /[),.;:!?]+$/
+// The lookbehind starts a match only at the start of a run, so a long run of `:` scans once.
+const trailingPunctuationRegex = /(?<![),.;:!?])[),.;:!?]+$/
 
 const contextLength = 60
 
@@ -67,7 +68,7 @@ const findInputContext = (input: string | undefined, url: string): string | unde
 
   // A bypass resolved the url, so the input may hold it relative: its path is what both share.
   const parsed = parseUrl(url)
-  const needles = [url, parsed ? `${parsed.pathname}${parsed.search}` : undefined]
+  const needles = [url, parsed ? `${parsed.pathname}${parsed.search}` : '']
 
   for (const needle of needles) {
     const index = needle && needle !== '/' ? input.indexOf(needle) : -1
@@ -77,7 +78,7 @@ const findInputContext = (input: string | undefined, url: string): string | unde
     }
 
     const start = Math.max(0, index - contextLength)
-    const end = Math.min(input.length, index + (needle?.length ?? 0) + contextLength)
+    const end = Math.min(input.length, index + needle.length + contextLength)
 
     return input.slice(start, end)
   }
