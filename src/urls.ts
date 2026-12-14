@@ -1461,9 +1461,10 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
     onThrow,
   } = hooks
 
-  // A hook that answers nothing or an empty string leaves the url as it arrived, as one that throws.
+  // A hook that answers nothing, an empty or a blank string leaves the url as it arrived, as one
+  // that throws. Any other answer is used as written.
   const readAnswer = (answer: string | undefined, url: string): string => {
-    if (!answer) {
+    if (!isNonEmptyString(answer)) {
       return url
     }
 

@@ -3636,6 +3636,14 @@ describe('composeUrlHooks', () => {
     expect(reports).toEqual(expected)
   })
 
+  it('should keep the link matchUrlFn answers with a blank string', () => {
+    const value = 'https://example.com/feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '   ' })
+    const expected = 'https://example.com/feed.xml'
+
+    expect(matchUrl(value)).toBe(expected)
+  })
+
   it('should keep the link repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { readUrl } = composeUrlHooks({ repairUrlFn: () => '' })
