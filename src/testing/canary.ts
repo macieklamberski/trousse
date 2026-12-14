@@ -22,6 +22,9 @@ const trailingPunctuationRegex = /(?<![),.;:!?])[),.;:!?]+$/
 
 const contextLength = 60
 
+// Each context scans the whole input, so a page of thousands of bypassed urls gets only the first.
+const contextLimit = 100
+
 const addMarker = (url: string, id: number): string => {
   const hashIndex = url.indexOf('#')
   const beforeHash = hashIndex === -1 ? url : url.slice(0, hashIndex)
@@ -176,12 +179,20 @@ export const createUrlCanary = (options: UrlCanaryOptions = {}): UrlCanary => {
     const { seen = [], input } = checkOptions
     const bypasses: Array<UrlCanaryFinding> = []
 
+    const readContext = (url: string): string | undefined => {
+      if (bypasses.length >= contextLimit) {
+        return
+      }
+
+      return findInputContext(input, url)
+    }
+
     for (const [url, path] of listOutputUrls(output, 'output')) {
       if (isAnswered(url) || isMinted?.(url)) {
         continue
       }
 
-      bypasses.push({ kind: 'bypass', url, path, input: findInputContext(input, url) })
+      bypasses.push({ kind: 'bypass', url, path, input: readContext(url) })
     }
 
     // A compared value is the hook's answer as it is, with no markup around it to decode.
@@ -194,7 +205,7 @@ export const createUrlCanary = (options: UrlCanaryOptions = {}): UrlCanary => {
         kind: 'bypass',
         url,
         path: `seen[${index}]`,
-        input: findInputContext(input, url),
+        input: readContext(url),
       })
     }
 

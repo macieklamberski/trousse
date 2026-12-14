@@ -215,5 +215,14 @@ describe('createUrlCanary', () => {
 
       expect(canary.check(value)).toHaveLength(1)
     })
+
+    it('should check a page of many bypassed urls against a long input', () => {
+      const canary = createUrlCanary()
+      const links = Array.from({ length: 50_000 }, (_, index) => `/item/${index}`)
+      const markup = links.map((link) => `<audio src="${link}.mp3"></audio>`).join('')
+      const value = links.map((link) => `https://example.org${link}`)
+
+      expect(canary.check(value, { input: markup })).toHaveLength(50_000)
+    })
   })
 })
