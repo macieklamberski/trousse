@@ -2,9 +2,10 @@ import { describe, expect, it } from 'bun:test'
 import { composeUrlHooks } from './hooks.js'
 import { sleep } from './timers.js'
 import type {
-  BrandedUrlHooks,
   RawUrl,
+  RepairedUrl,
   RepairUrlFn,
+  ResolvedUrl,
   ResolveUrlFn,
   UrlHookThrowInfo,
 } from './types.js'
@@ -38,7 +39,7 @@ describe('composeUrlHooks', () => {
   const ignore = (): void => {}
 
   it('should repair a missing scheme colon before resolving', () => {
-    const value = 'http//example.com/feed.xml'
+    const value = 'http//example.com/feed.xml' as RawUrl
     const expected = 'http://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -46,7 +47,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should resolve a relative link against the base', () => {
-    const value = 'feed.xml'
+    const value = 'feed.xml' as RawUrl
     const expected = 'https://example.org/blog/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -54,7 +55,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should resolve a protocol-relative link over https', () => {
-    const value = '//cdn.example.com/a.png'
+    const value = '//cdn.example.com/a.png' as RawUrl
     const expected = 'https://cdn.example.com/a.png'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -62,7 +63,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop a link of another scheme', () => {
-    const value = 'mailto:editor@example.com'
+    const value = 'mailto:editor@example.com' as RawUrl
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -70,7 +71,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop an empty link', () => {
-    const value = ''
+    const value = '' as RawUrl
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -78,7 +79,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop a blank link', () => {
-    const value = '  '
+    const value = '  ' as RawUrl
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -86,7 +87,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should repair a link once', () => {
-    const value = 'https://example.com/a?q=&amp;lt;b'
+    const value = 'https://example.com/a?q=&amp;lt;b' as RawUrl
     const expected = 'https://example.com/a?q=&lt;b'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
@@ -94,7 +95,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should resolve the input of a throwing repairUrlFn', () => {
-    const value = 'https://example.com/a?b=1&amp;c=2'
+    const value = 'https://example.com/a?b=1&amp;c=2' as RawUrl
     const expected = 'https://example.com/a?b=1&amp;c=2'
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: throwingHook, onThrow: ignore })
 
@@ -102,7 +103,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should keep an absolute url a throwing resolveUrlFn was handed', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const expected = 'https://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
@@ -110,7 +111,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop a relative url a throwing resolveUrlFn was handed', () => {
-    const value = '/feed.xml'
+    const value = '/feed.xml' as RawUrl
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
@@ -118,7 +119,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop a resolveUrlFn answer of another scheme', () => {
-    const value = '/feed.xml'
+    const value = '/feed.xml' as RawUrl
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: () => 'javascript:alert(1)' })
 
@@ -126,7 +127,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should report a throwing repairUrlFn with the url it was handed', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: throwingHook,
@@ -140,7 +141,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should report a throwing resolveUrlFn with the repaired url', () => {
-    const value = 'httpss://example.com/feed.xml'
+    const value = 'httpss://example.com/feed.xml' as RawUrl
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
       resolveUrlFn: throwingHook,
@@ -156,7 +157,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should resolve the input of an async repairUrlFn', () => {
-    const value = '/feed.xml'
+    const value = '/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: asyncRepairUrlFn,
       onThrow: ignore,
@@ -167,7 +168,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop the answer of an async resolveUrlFn', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({
       resolveUrlFn: asyncResolveUrlFn,
       onThrow: ignore,
@@ -177,7 +178,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should report an async resolveUrlFn that fulfills', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
       resolveUrlFn: asyncResolveUrlFn,
@@ -191,7 +192,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should report an async repairUrlFn that rejects once', async () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: rejectingRepairUrlFn,
@@ -206,7 +207,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should report a thenable repairUrlFn answer', async () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: thenableRepairUrlFn,
@@ -221,7 +222,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should let a sync throw reach the caller when no onThrow is set', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: throwingHook })
     const throwing = () => repairAndResolveUrl(value, baseUrl)
 
@@ -229,7 +230,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should let a promise answer reach the caller when no onThrow is set', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: asyncRepairUrlFn })
     const throwing = () => repairAndResolveUrl(value, baseUrl)
 
@@ -237,7 +238,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should let a rethrowing onThrow reach the caller on a promise answer', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: rejectingRepairUrlFn,
       onThrow: rethrow,
@@ -248,21 +249,21 @@ describe('composeUrlHooks', () => {
   })
 
   it('should drop the link repairUrlFn answers with an empty string', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: () => '' })
 
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
   })
 
   it('should drop a link that repairs to a blank string', () => {
-    const value = '&#32;'
+    const value = '&#32;' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({})
 
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
   })
 
   it('should drop a link that repairs to a blank string before a custom resolveUrlFn', () => {
-    const value = '&#32;'
+    const value = '&#32;' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks({
       resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
     })
@@ -271,7 +272,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should answer with the blank string matchUrlFn returns', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
     const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '' })
     const expected = ''
 
@@ -279,7 +280,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should answer with the blank string cleanUrlFn returns', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => '' })
     const expected = ''
 
@@ -287,7 +288,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should compose the default hooks when called without any', () => {
-    const value = 'feed.xml'
+    const value = 'feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks()
     const expected = 'https://example.org/blog/feed.xml'
 
@@ -295,7 +296,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should not repair a url resolveUrl is handed', () => {
-    const value = 'https://example.com/a?q=&lt;b'
+    const value = 'https://example.com/a?q=&lt;b' as RepairedUrl
     const { resolveUrl } = composeUrlHooks({})
     const expected = 'https://example.com/a?q=&lt;b'
 
@@ -303,7 +304,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should keep the url when no matchUrlFn is set', () => {
-    const value = 'https://example.com//feed.xml'
+    const value = 'https://example.com//feed.xml' as ResolvedUrl
     const { matchUrl } = composeUrlHooks({})
     const expected = 'https://example.com//feed.xml'
 
@@ -311,7 +312,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should answer with the matchUrlFn result', () => {
-    const value = 'https://example.com//feed.xml'
+    const value = 'https://example.com//feed.xml' as ResolvedUrl
     const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
     const expected = 'https://example.com/feed.xml'
 
@@ -319,7 +320,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should keep the url a throwing matchUrlFn was handed', () => {
-    const value = 'https://example.com//feed.xml'
+    const value = 'https://example.com//feed.xml' as ResolvedUrl
     const { matchUrl } = composeUrlHooks({ matchUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com//feed.xml'
 
@@ -327,7 +328,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should answer with the cleanUrlFn result', () => {
-    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const value = 'https://example.com/feed.xml?utm_source=feed' as ResolvedUrl
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => url.split('?')[0] })
     const expected = 'https://example.com/feed.xml'
 
@@ -335,7 +336,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should keep the url a throwing cleanUrlFn was handed', () => {
-    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const value = 'https://example.com/feed.xml?utm_source=feed' as ResolvedUrl
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
@@ -343,7 +344,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should keep the url when no cleanUrlFn is set', () => {
-    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const value = 'https://example.com/feed.xml?utm_source=feed' as ResolvedUrl
     const { cleanUrl } = composeUrlHooks({})
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
@@ -351,7 +352,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should refuse a repaired url as repair input, since a second pass decodes it again', () => {
-    const value = 'https://example.com/a?q=&amp;lt;b'
+    const value = 'https://example.com/a?q=&amp;lt;b' as RawUrl
     const { repairUrl } = composeUrlHooks()
     const repaired = repairUrl(value)
     // @ts-expect-error A repaired url is never repaired again.
@@ -362,7 +363,7 @@ describe('composeUrlHooks', () => {
   })
 
   it('should refuse a resolved url as repair input', () => {
-    const value = 'https://example.com/feed.xml'
+    const value = 'https://example.com/feed.xml' as RawUrl
     const { repairAndResolveUrl } = composeUrlHooks()
     const resolved = repairAndResolveUrl(value) ?? ''
     // @ts-expect-error A resolved url is never repaired again.
@@ -372,21 +373,13 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(twice).toBe(expected)
   })
 
-  it('should refuse a plain string where branded hooks read a resolved url', () => {
+  it('should refuse a plain string where the hooks read a resolved url', () => {
     const value = 'https://example.com/feed.xml'
-    const { matchUrl }: BrandedUrlHooks = composeUrlHooks()
+    const { matchUrl } = composeUrlHooks()
     // @ts-expect-error A plain string never reaches a compare without the hooks.
     const matched = matchUrl(value)
     const expected = 'https://example.com/feed.xml'
 
     expect<string>(matched).toBe(expected)
-  })
-
-  it('should resolve a raw url through branded hooks', () => {
-    const value = 'feed.xml' as RawUrl
-    const { repairAndResolveUrl }: BrandedUrlHooks = composeUrlHooks()
-    const expected = 'https://example.org/blog/feed.xml'
-
-    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 })
