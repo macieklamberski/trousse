@@ -70,7 +70,12 @@ export const coerceSingular = <T>(value: T | Array<T>): T | undefined => {
   return Array.isArray(value) ? value[0] : value
 }
 
-export const coerceArray = <T>(value: Nullish<T | Array<T>>): Array<T> => {
+type CoerceArray = {
+  <T>(value: Nullish<T | Array<T>>): Array<T>
+  <T>(value: Nullish<T | ReadonlyArray<T>>): ReadonlyArray<T>
+}
+
+export const coerceArray: CoerceArray = <T>(value: Nullish<T | Array<T>>): Array<T> => {
   if (isNullish(value)) {
     return []
   }

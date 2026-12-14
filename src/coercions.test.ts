@@ -339,4 +339,11 @@ describe('coerceArray', () => {
 
     expect(coerceArray(value)).toBe(value)
   })
+
+  it('should return readonly array as-is', () => {
+    const value: ReadonlyArray<string> = ['a', 'b']
+    const coerced: ReadonlyArray<string> = coerceArray(value)
+
+    expect(coerced).toBe(value)
+  })
 })
