@@ -24,14 +24,17 @@ import {
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,
+  getHostname,
   getOrigin,
   getPathSegments,
+  getQueryPairs,
   getQueryParam,
   getQueryParams,
   getQueryParamValues,
   getRegistrableDomain,
   getSequenceLength,
   getSubdomain,
+  getWwwPair,
   hasFragmentParam,
   hasQueryParam,
   isBrandDomainOf,
@@ -46,6 +49,7 @@ import {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseHttpUrl,
   parseUrl,
   repairUrl,
   resolveFeedScheme,
@@ -6540,5 +6544,186 @@ describe('hasFragmentParam', () => {
 
   it('should return false for an undefined source', () => {
     expect(hasFragmentParam(undefined, 'autoplay')).toBe(false)
+  })
+})
+
+describe('getHostname', () => {
+  it('should return the hostname of a url', () => {
+    const value = 'https://blog.example.com/feed.xml'
+    const expected = 'blog.example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should drop the trailing dot of a fully qualified hostname', () => {
+    const value = 'https://example.com./feed.xml'
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should read a parsed url', () => {
+    const value = new URL('https://example.com./feed.xml')
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should return undefined for a url without a hostname', () => {
+    const value = 'mailto:editor@example.com'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+})
+
+describe('parseHttpUrl', () => {
+  it('should parse an http url', () => {
+    const value = 'http://example.com/feed.xml'
+    const expected = 'http://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should parse an https url', () => {
+    const value = 'https://example.com/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should resolve a relative url against the base', () => {
+    const value = '/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value, 'https://example.com/blog/')
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should normalize a single-slash scheme', () => {
+    const value = 'http:/example.com/post'
+    const expected = 'http://example.com/post'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should return undefined for another scheme', () => {
+    const value = 'ftp://example.com/feed.xml'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for undefined', () => {
+    expect(parseHttpUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('getWwwPair', () => {
+  it('should pair a bare host with its www form', () => {
+    const value = 'example.com'
+    const expected: [string, string] = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should pair a www host with its bare form, bare first', () => {
+    const value = 'www.example.com'
+    const expected: [string, string] = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should lowercase the host', () => {
+    const value = 'WWW.Example.com'
+    const expected: [string, string] = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should keep www when only the top-level domain would remain', () => {
+    const value = 'www.com'
+    const expected: [string, string] = ['www.com', 'www.www.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+})
+
+describe('getQueryPairs', () => {
+  it('should read the pairs of a url in order', () => {
+    const value = new URL('https://example.com/feed?page=2&sort=new')
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read the pairs of a query string', () => {
+    const value = '?page=2&sort=new'
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should decode names and values as a form', () => {
+    const value = '?q=feed+reader&tag%5B%5D=rss'
+    const expected: Array<[string, string]> = [
+      ['q', 'feed reader'],
+      ['tag[]', 'rss'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep an escape that is not UTF-8 as written', () => {
+    const value = '?%E9=1'
+    const expected: Array<[string, string]> = [['%E9', '1']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read a valueless pair as an empty value', () => {
+    const value = '?live'
+    const expected: Array<[string, string]> = [['live', '']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep a repeated name once per value', () => {
+    const value = '?tag=rss&tag=atom'
+    const expected: Array<[string, string]> = [
+      ['tag', 'rss'],
+      ['tag', 'atom'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should return no pairs for a url without a query', () => {
+    const value = new URL('https://example.com/feed')
+
+    expect(getQueryPairs(value)).toHaveLength(0)
   })
 })

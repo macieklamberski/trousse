@@ -1,6 +1,7 @@
-import { isFunction, isNonEmptyString, isNullish, isObject } from './is.js'
+import { isNonEmptyString, isNullish, isThenable } from './is.js'
 import { t } from './locales.js'
 import locales from './locales.json' with { type: 'json' }
+import { ignoreSettlement } from './promises.js'
 import type {
   BuiltUrl,
   ComposedUrlHooks,
@@ -22,14 +23,6 @@ type CallUrlHookOptions<TAnswer> = {
   onThrow: UrlHookThrowFn | undefined
   thrownAnswer: TAnswer // What the hook counts as answering when it throws
   promisedAnswer: TAnswer // What it counts as answering when it returns a promise
-}
-
-const ignoreSettlement = (answer: PromiseLike<unknown>): void => {
-  void Promise.resolve(answer).catch(() => {})
-}
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> => {
-  return isObject(value) && 'then' in value && isFunction(value.then)
 }
 
 // The hooks are typed as sync. A promise is no url to a sync caller, so it counts as a failure

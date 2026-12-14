@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import { trimString } from './strings.js'
+import { collapseWhitespace, trimString } from './strings.js'
 
 describe('trimString', () => {
   it('should return the string unchanged when it has no edge whitespace', () => {
@@ -114,5 +114,56 @@ describe('trimString', () => {
     const value = `a${' '.repeat(200_000)}b`
 
     expect(trimString(value)).toBe(value)
+  })
+})
+
+describe('collapseWhitespace', () => {
+  it('should collapse inner whitespace runs into one space', () => {
+    const value = 'Daily \t\n digest  of  news'
+    const expected = 'Daily digest of news'
+
+    expect(collapseWhitespace(value)).toBe(expected)
+  })
+
+  it('should trim the edges', () => {
+    const value = ' \nDaily digest\u00a0'
+    const expected = 'Daily digest'
+
+    expect(collapseWhitespace(value)).toBe(expected)
+  })
+
+  it('should keep letter case', () => {
+    const value = 'Daily Digest'
+
+    expect(collapseWhitespace(value)).toBe(value)
+  })
+
+  it('should return a string with nothing to collapse unchanged', () => {
+    const value = 'Daily digest'
+
+    expect(collapseWhitespace(value)).toBe(value)
+  })
+
+  it('should keep NEL at the edges', () => {
+    const value = '\u0085Daily digest\u0085'
+
+    expect(collapseWhitespace(value)).toBe(value)
+  })
+
+  it('should return undefined for a blank string', () => {
+    const value = ' \t\n '
+
+    expect(collapseWhitespace(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a non-string', () => {
+    expect(collapseWhitespace(42)).toBeUndefined()
+  })
+
+  it('should collapse a long whitespace run', () => {
+    const value = `Daily${' \t'.repeat(100_000)}digest`
+    const expected = 'Daily digest'
+
+    expect(collapseWhitespace(value)).toBe(expected)
   })
 })

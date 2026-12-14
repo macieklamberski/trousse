@@ -55,9 +55,11 @@ export {
   isPlainObject,
   isPresent,
   isString,
+  isThenable,
   isValidDate,
 } from '../is.js'
 export { isJsonLike, isParseableJson, parseJson } from '../json.js'
+export { isRelation } from '../links.js'
 export {
   escapeHtml,
   isLocale,
@@ -76,6 +78,7 @@ export {
   isAnyOf,
   isLooseMatch,
   startsWithAnyOf,
+  toPatternList,
 } from '../matching.js'
 export {
   createAcceptHeader,
@@ -85,7 +88,8 @@ export {
   htmlMimeTypes,
 } from '../mimes.js'
 export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
-export { trimString } from '../strings.js'
+export { callQuietly, ignoreSettlement } from '../promises.js'
+export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type {
   BuiltUrl,
@@ -146,14 +150,17 @@ export {
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,
+  getHostname,
   getOrigin,
   getPathSegments,
+  getQueryPairs,
   getQueryParam,
   getQueryParams,
   getQueryParamValues,
   getRegistrableDomain,
   getSequenceLength,
   getSubdomain,
+  getWwwPair,
   hasFragmentParam,
   hasQueryParam,
   isBrandDomainOf,
@@ -168,7 +175,9 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseHttpUrl,
   parseUrl,
+  placeholderBaseUrl,
   repairUrl,
   resolveFeedScheme,
   resolveUrl,
