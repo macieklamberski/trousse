@@ -21,6 +21,7 @@ import {
   fixMalformedHost,
   fixMalformedQuery,
   fixMalformedScheme,
+  foldUri,
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,
@@ -5495,6 +5496,85 @@ describe('normalizeUrl', () => {
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
+  })
+})
+
+describe('foldUri', () => {
+  it('should fold the scheme and a leading www', () => {
+    const value = 'http://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an https scheme', () => {
+    const value = 'https://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a uri without a scheme', () => {
+    const value = 'www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a trailing slash', () => {
+    const value = 'http://www.w3.org/2005/Atom/'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an empty trailing hash', () => {
+    const value = 'http://purl.org/dc/elements/1.1/#'
+    const expected = 'purl.org/dc/elements/1.1'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold the case of the whole uri', () => {
+    const value = 'HTTP://WWW.W3.ORG/2005/ATOM'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold surrounding whitespace', () => {
+    const value = ' http://www.w3.org/2005/Atom '
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a scheme missing its colon', () => {
+    const value = 'http//www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should keep a fragment that is not empty', () => {
+    const value = 'http://www.w3.org/1999/xhtml#vocab'
+    const expected = 'w3.org/1999/xhtml#vocab'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a urn and drop its empty hash', () => {
+    const value = 'urn:ietf:params:xml:ns:XMPP#'
+    const expected = 'urn:ietf:params:xml:ns:xmpp'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a bare word', () => {
+    const value = 'Self'
+    const expected = 'self'
+
+    expect(foldUri(value)).toBe(expected)
   })
 })
 

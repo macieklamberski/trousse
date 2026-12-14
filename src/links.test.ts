@@ -16,6 +16,34 @@ describe('isRelation', () => {
     expect(isRelation(value, 'self')).toBe(true)
   })
 
+  it('should match the IANA IRI form in another spelling', () => {
+    const value = 'HTTPS://WWW.IANA.ORG/assignments/relation/self/'
+
+    expect(isRelation(value, 'self')).toBe(true)
+  })
+
+  it('should match the IANA IRI form with surrounding whitespace', () => {
+    const value = ' http://www.iana.org/assignments/relation/self'
+
+    expect(isRelation(value, 'self')).toBe(true)
+  })
+
+  it('should not match the IANA IRI form of another relation name', () => {
+    const value = 'http://www.iana.org/assignments/relation/alternate'
+
+    expect(isRelation(value, 'self')).toBe(false)
+  })
+
+  it('should not match the IANA IRI form with a longer relation name', () => {
+    const value = 'http://www.iana.org/assignments/relation/selfie'
+
+    expect(isRelation(value, 'self')).toBe(false)
+  })
+
+  it('should not match another relation name in its folded form', () => {
+    expect(isRelation('Alternate', 'self')).toBe(false)
+  })
+
   it('should not match another relation name', () => {
     expect(isRelation('alternate', 'self')).toBe(false)
   })
