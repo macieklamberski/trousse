@@ -95,7 +95,7 @@ export type UrlHooks = {
   matchUrlFn?: MatchUrlFn // Default: the url as it arrived
   cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
   // With it a throw is reported and counts as answering the input. Without it a sync throw
-  // reaches the caller and a rejection is dropped.
+  // reaches the caller, and so does a hook that returns a promise.
   onThrow?: UrlHookThrowFn
 }
 

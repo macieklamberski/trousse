@@ -151,7 +151,10 @@ describe('composeUrlHooks', () => {
 
   it('should resolve the input of an async repairUrlFn', () => {
     const value = '/feed.xml'
-    const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: asyncRepairUrlFn })
+    const { repairAndResolveUrl } = composeUrlHooks({
+      repairUrlFn: asyncRepairUrlFn,
+      onThrow: ignore,
+    })
     const expected = 'https://example.org/feed.xml'
 
     expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
@@ -159,7 +162,10 @@ describe('composeUrlHooks', () => {
 
   it('should drop the answer of an async resolveUrlFn', () => {
     const value = 'https://example.com/feed.xml'
-    const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: asyncResolveUrlFn })
+    const { repairAndResolveUrl } = composeUrlHooks({
+      resolveUrlFn: asyncResolveUrlFn,
+      onThrow: ignore,
+    })
 
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
   })
@@ -216,15 +222,12 @@ describe('composeUrlHooks', () => {
     expect(throwing).toThrow('The url hook failed')
   })
 
-  it('should keep the url of a rejecting repairUrlFn when no onThrow is set', async () => {
+  it('should let a promise answer reach the caller when no onThrow is set', () => {
     const value = 'https://example.com/feed.xml'
-    const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: rejectingRepairUrlFn })
-    const expected = 'https://example.com/feed.xml'
+    const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: asyncRepairUrlFn })
+    const throwing = () => repairAndResolveUrl(value, baseUrl)
 
-    const resolved = repairAndResolveUrl(value, baseUrl)
-    await sleep(0)
-
-    expect(resolved).toBe(expected)
+    expect(throwing).toThrow('repairUrlFn returned a promise')
   })
 
   it('should let a rethrowing onThrow reach the caller on a promise answer', () => {

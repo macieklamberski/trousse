@@ -30,10 +30,11 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> => {
   return isObject(value) && 'then' in value && isFunction(value.then)
 }
 
-// The hooks are typed as sync. A promise is no url to a sync caller, so it gets the promised
-// answer, and onThrow learns at once why, since a promise that fulfills would otherwise lose the
-// url without a trace. Its settlement is ignored. With no onThrow a sync throw reaches the caller,
-// for a package without onError, and a promise is dropped.
+// The hooks are typed as sync. A promise is no url to a sync caller, so it counts as a failure
+// at once, since a promise that fulfills would otherwise lose the url without a trace, and its
+// settlement is ignored. With onThrow a failure is reported and the caller gets the fallback
+// answer. Without it every failure, a throw or a promise, reaches the caller, for a package
+// without onError.
 const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => {
   const { call, hook, url, onThrow } = options
 
@@ -42,7 +43,13 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 
     if (isThenable(answer)) {
       ignoreSettlement(answer)
-      onThrow?.(new TypeError(t(locales.errors.urlHookReturnedPromise, { hook })), { hook, url })
+      const error = new TypeError(t(locales.errors.urlHookReturnedPromise, { hook }))
+
+      if (!onThrow) {
+        throw error
+      }
+
+      onThrow(error, { hook, url })
 
       return options.promisedAnswer
     }
