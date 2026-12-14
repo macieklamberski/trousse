@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'bun:test'
-import { composeUrlHooks } from './hooks.js'
+import {
+  composeUrlHooks,
+  parseBuiltUrl,
+  parseMatchedUrl,
+  parseResolvedUrl,
+  toBuiltUrl,
+  toRawUrl,
+} from './hooks.js'
 import { sleep } from './timers.js'
-import type { RawUrl, RepairUrlFn, ResolveUrlFn, UrlHookThrowInfo } from './types.js'
-import { collapseSlashRuns, parseResolvedUrl } from './urls.js'
+import type {
+  BuiltUrl,
+  MatchedUrl,
+  RawUrl,
+  RepairUrlFn,
+  ResolvedUrl,
+  ResolveUrlFn,
+  UrlHookThrowInfo,
+} from './types/hooks.js'
+import { collapseSlashRuns } from './urls.js'
 
 describe('composeUrlHooks', () => {
   const baseUrl = 'https://example.org/blog/'
@@ -465,5 +480,225 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
     expect<string>(cleaned).toBe(expected)
+  })
+})
+
+describe('parseResolvedUrl', () => {
+  it('should parse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const hostname = parseResolvedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect(parseResolvedUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a string no hook resolved', () => {
+    const value = 'https://example.com/feed.xml'
+    // @ts-expect-error A raw string never reaches a parse without the url hooks.
+    const hostname = parseResolvedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+})
+
+describe('parseMatchedUrl', () => {
+  it('should parse a matched url', () => {
+    const value = 'https://example.com/feed.xml' as MatchedUrl
+    const hostname = parseMatchedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should parse a relative matched url against the base', () => {
+    const value = 'feed.xml' as MatchedUrl
+    const href = parseMatchedUrl(value, 'https://example.com/blog/')?.href
+    const expected = 'https://example.com/blog/feed.xml'
+
+    expect(href).toBe(expected)
+  })
+
+  it('should return undefined for a blank matched url with a base', () => {
+    const value = '' as MatchedUrl
+    const expected = undefined
+
+    expect(parseMatchedUrl(value, 'https://example.com/blog/')).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect(parseMatchedUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    // @ts-expect-error A resolved url is matched before it is compared.
+    const hostname = parseMatchedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a string no hook matched', () => {
+    const value = 'https://example.com/feed.xml'
+    // @ts-expect-error A raw string never reaches a compare without the url hooks.
+    const hostname = parseMatchedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+})
+
+describe('toRawUrl', () => {
+  it('should mark a string as a raw url', () => {
+    const value = 'https://example.com/feed.xml'
+    const raw: RawUrl = toRawUrl(value)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should keep a blank string', () => {
+    const value = ''
+    const raw: RawUrl = toRawUrl(value)
+    const expected = ''
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect<RawUrl | undefined>(toRawUrl(value)).toBe(expected)
+  })
+
+  it('should return undefined for null', () => {
+    const value = null
+    const expected = undefined
+
+    expect<RawUrl | undefined>(toRawUrl(value)).toBe(expected)
+  })
+
+  it('should answer a possibly missing string with an optional raw url', () => {
+    const values: Array<string> = ['https://example.com/feed.xml']
+    const raw = toRawUrl(values.at(0))
+    // @ts-expect-error A missing string answers with no raw url.
+    const definite: RawUrl = raw
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string | undefined>(definite).toBe(expected)
+  })
+})
+
+describe('toBuiltUrl', () => {
+  it('should mark a string as a built url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    const built: BuiltUrl = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect<BuiltUrl | undefined>(toBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should return undefined for null', () => {
+    const value = null
+    const expected = undefined
+
+    expect<BuiltUrl | undefined>(toBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should answer a possibly missing string with an optional built url', () => {
+    const values: Array<string> = ['https://www.youtube.com/embed/dQw4w9WgXcQ']
+    const built = toBuiltUrl(values.at(0))
+    // @ts-expect-error A missing string answers with no built url.
+    const definite: BuiltUrl = built
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string | undefined>(definite).toBe(expected)
+  })
+
+  it('should not answer with a resolved url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    // @ts-expect-error A built url never passed the url hooks.
+    const resolved: ResolvedUrl = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(resolved).toBe(expected)
+  })
+})
+
+describe('parseBuiltUrl', () => {
+  it('should parse a built url', () => {
+    const value = toBuiltUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should parse a relative built url against the base', () => {
+    const value = toBuiltUrl('/embed/dQw4w9WgXcQ')
+    const href = parseBuiltUrl(value, 'https://www.youtube.com')?.href
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect(href).toBe(expected)
+  })
+
+  it('should return undefined for a blank built url with a base', () => {
+    const value = toBuiltUrl('')
+    const expected = undefined
+
+    expect(parseBuiltUrl(value, 'https://www.youtube.com')).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect(parseBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a plain string', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    // @ts-expect-error A string read from input never parses as a built url.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a raw url', () => {
+    const value = toRawUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    // @ts-expect-error A raw url reaches the url hooks, not a built url parse.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ' as MatchedUrl
+    // @ts-expect-error A matched url is a compare key, not a built url.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
   })
 })
