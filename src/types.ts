@@ -78,6 +78,35 @@ export type MatchUrlFn = (url: string) => string
 // Turns a resolved url into the form written to the output.
 export type CleanUrlFn = (url: string) => string
 
+// The caller hook a throw or a rejection came from.
+export type UrlHookName = 'repairUrlFn' | 'resolveUrlFn' | 'matchUrlFn' | 'cleanUrlFn'
+
+// Reports a throwing or rejecting url hook. The package decides what a report does.
+export type UrlHookThrowInfo = {
+  hook: UrlHookName
+  url: string // The url the hook was handed
+}
+
+export type UrlHookThrowFn = (error: unknown, info: UrlHookThrowInfo) => void
+
+export type UrlHooks = {
+  repairUrlFn?: RepairUrlFn // Default: repairUrl
+  resolveUrlFn?: ResolveUrlFn // Default: resolveUrl
+  matchUrlFn?: MatchUrlFn // Default: the url as it arrived
+  cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
+  // With it a throw is reported and counts as answering the input. Without it a sync throw
+  // reaches the caller and a rejection is dropped.
+  onThrow?: UrlHookThrowFn
+}
+
+export type ComposedUrlHooks = {
+  repairUrl: RepairUrlFn
+  resolveUrl: ResolveUrlFn // Takes a repaired url
+  repairAndResolveUrl: ResolveUrlFn
+  matchUrl: MatchUrlFn
+  cleanUrl: CleanUrlFn
+}
+
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.
 // See: https://www.rfc-editor.org/rfc/rfc3987.

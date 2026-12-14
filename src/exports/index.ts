@@ -35,6 +35,7 @@ export {
   webImageExtensions,
   webVideoExtensions,
 } from '../files.js'
+export { composeUrlHooks } from '../hooks.js'
 export {
   isBoolean,
   isFiniteNumber,
@@ -82,6 +83,7 @@ export { sleep } from '../timers.js'
 export type {
   AnyOf,
   CleanUrlFn,
+  ComposedUrlHooks,
   DeepOmit,
   HostPattern,
   IsPlainObject,
@@ -100,6 +102,10 @@ export type {
   ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
+  UrlHookName,
+  UrlHooks,
+  UrlHookThrowFn,
+  UrlHookThrowInfo,
   WeightedMimeType,
 } from '../types.js'
 export {

@@ -1,0 +1,5 @@
+{
+  "errors": {
+    "urlHookReturnedPromise": "{{hook}} returned a promise, and url hooks must be sync"
+  }
+}
