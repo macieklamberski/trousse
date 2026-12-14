@@ -147,6 +147,7 @@ export {
   fixMalformedHost,
   fixMalformedQuery,
   fixMalformedScheme,
+  foldUri,
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,

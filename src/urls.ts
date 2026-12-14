@@ -1705,6 +1705,23 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   return result
 }
 
+const emptyFragmentRegex = /#$/
+
+// Folds an identifier URI, such as an XML namespace or a link relation IRI, into one key for every
+// spelling that names it: with or without the scheme, a leading `www.`, a trailing slash or an empty
+// trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
+// is only lowercased and loses an empty `#`.
+export const foldUri = (uri: string): string => {
+  const repaired = repairUrl(uri).toLowerCase()
+  const normalized = normalizeUrl(repaired, {
+    stripScheme: true,
+    stripWww: true,
+    stripTrailingSlash: true,
+  })
+
+  return normalized.replace(emptyFragmentRegex, '')
+}
+
 // Strips every leading `www` label. A host whose only other label is the top-level domain, like
 // `www.com`, keeps its last `www`.
 export const stripWww = (hostname: string): string => {
