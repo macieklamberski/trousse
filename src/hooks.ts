@@ -43,8 +43,8 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> => {
 }
 
 // The hooks are typed as sync. A promise is no url to a sync caller, so it gets the promised
-// answer, and its rejection is reported the same way as a throw. An onThrow that throws on a sync
-// throw lets the error reach the caller.
+// answer, and its rejection is reported the same way as a throw. With no onThrow a sync throw
+// reaches the caller, for a package without onError, and a rejection is dropped.
 const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => {
   const { call, hook, url, onThrow } = options
 
@@ -59,7 +59,11 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 
     return answer
   } catch (error) {
-    onThrow?.(error, { hook, url })
+    if (!onThrow) {
+      throw error
+    }
+
+    onThrow(error, { hook, url })
 
     return options.thrownAnswer
   }

@@ -29,6 +29,8 @@ describe('composeUrlHooks', () => {
     throw error
   }
 
+  const ignore = (): void => {}
+
   it('should repair a missing scheme colon before resolving', () => {
     const value = 'http//example.com/feed.xml'
     const expected = 'http://example.com/feed.xml'
@@ -88,7 +90,7 @@ describe('composeUrlHooks', () => {
   it('should resolve the input of a throwing repairUrlFn', () => {
     const value = 'https://example.com/a?b=1&amp;c=2'
     const expected = 'https://example.com/a?b=1&amp;c=2'
-    const { readUrl } = composeUrlHooks({ repairUrlFn: throwingHook })
+    const { readUrl } = composeUrlHooks({ repairUrlFn: throwingHook, onThrow: ignore })
 
     expect(readUrl(value, baseUrl)).toBe(expected)
   })
@@ -96,7 +98,7 @@ describe('composeUrlHooks', () => {
   it('should keep an absolute url a throwing resolveUrlFn was handed', () => {
     const value = 'https://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
-    const { readUrl } = composeUrlHooks({ resolveUrlFn: throwingHook })
+    const { readUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
     expect(readUrl(value, baseUrl)).toBe(expected)
   })
@@ -104,7 +106,7 @@ describe('composeUrlHooks', () => {
   it('should drop a relative url a throwing resolveUrlFn was handed', () => {
     const value = '/feed.xml'
     const expected = undefined
-    const { readUrl } = composeUrlHooks({ resolveUrlFn: throwingHook })
+    const { readUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
     expect(readUrl(value, baseUrl)).toBe(expected)
   })
@@ -192,12 +194,23 @@ describe('composeUrlHooks', () => {
     expect(reports).toEqual(expected)
   })
 
-  it('should let a sync throw reach the caller through a rethrowing onThrow', () => {
+  it('should let a sync throw reach the caller when no onThrow is set', () => {
     const value = 'https://example.com/feed.xml'
-    const { readUrl } = composeUrlHooks({ repairUrlFn: throwingHook, onThrow: rethrow })
+    const { readUrl } = composeUrlHooks({ repairUrlFn: throwingHook })
     const throwing = () => readUrl(value, baseUrl)
 
     expect(throwing).toThrow('The url hook failed')
+  })
+
+  it('should keep the url of a rejecting repairUrlFn when no onThrow is set', async () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: rejectingRepairUrlFn })
+    const expected = 'https://example.com/feed.xml'
+
+    const resolved = readUrl(value, baseUrl)
+    await sleep(0)
+
+    expect(resolved).toBe(expected)
   })
 
   it('should keep a rejection from a rethrowing onThrow inside the helper', async () => {
@@ -295,7 +308,7 @@ describe('composeUrlHooks', () => {
 
   it('should keep the url a throwing matchUrlFn was handed', () => {
     const value = 'https://example.com//feed.xml'
-    const { matchUrl } = composeUrlHooks({ matchUrlFn: throwingHook })
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com//feed.xml'
 
     expect(matchUrl(value)).toBe(expected)
@@ -311,7 +324,7 @@ describe('composeUrlHooks', () => {
 
   it('should keep the url a throwing cleanUrlFn was handed', () => {
     const value = 'https://example.com/feed.xml?utm_source=feed'
-    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook })
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
     expect(cleanUrl(value)).toBe(expected)
