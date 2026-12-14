@@ -95,7 +95,6 @@ export type UrlHooks = {
   matchUrlFn?: MatchUrlFn // Default: the url as it arrived
   cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
   onThrow?: UrlHookThrowFn // Without it a throw is silent and the hook counts as answering its input
-  emptyAnswer?: 'use' | 'keepInput' // An empty string from repair, match or clean, default 'use'
 }
 
 // Reads one url against a fixed base, carrying that base.

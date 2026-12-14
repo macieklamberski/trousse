@@ -3636,16 +3636,9 @@ describe('composeUrlHooks', () => {
     expect(reports).toEqual(expected)
   })
 
-  it('should drop a link repairUrlFn answers with an empty string', () => {
+  it('should keep the link repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { readUrl } = composeUrlHooks({ repairUrlFn: () => '' })
-
-    expect(readUrl(value, baseUrl)).toBeUndefined()
-  })
-
-  it('should keep the link repairUrlFn answers empty for when emptyAnswer is keepInput', () => {
-    const value = 'https://example.com/feed.xml'
-    const { readUrl } = composeUrlHooks({ repairUrlFn: () => '', emptyAnswer: 'keepInput' })
     const expected = 'https://example.com/feed.xml'
 
     expect(readUrl(value, baseUrl)).toBe(expected)
