@@ -47,7 +47,6 @@ import {
   isIpAddress,
   isRegionHostOf,
   isSubdomainOf,
-  isUriOf,
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
@@ -5576,45 +5575,6 @@ describe('foldUri', () => {
     const expected = 'self'
 
     expect(foldUri(value)).toBe(expected)
-  })
-})
-
-describe('isUriOf', () => {
-  it('should match a uri spelled as listed', () => {
-    const value = 'http://www.w3.org/2005/Atom'
-
-    expect(isUriOf(value, ['http://www.w3.org/2005/Atom'])).toBe(true)
-  })
-
-  it('should match a uri in another spelling the fold covers', () => {
-    const value = 'HTTPS://w3.org/2005/Atom/'
-
-    expect(isUriOf(value, ['http://www.w3.org/2005/Atom'])).toBe(true)
-  })
-
-  it('should match a single uri given as a string', () => {
-    const value = 'https://www.iana.org/assignments/relation/self/'
-
-    expect(isUriOf(value, 'http://www.iana.org/assignments/relation/self')).toBe(true)
-  })
-
-  it('should match any uri of the list', () => {
-    const value = 'http://purl.org/rss/1.0/modules/content/'
-    const uris = ['http://www.w3.org/2005/Atom', 'http://purl.org/rss/1.0/modules/content/']
-
-    expect(isUriOf(value, uris)).toBe(true)
-  })
-
-  it('should not match a uri of another path', () => {
-    const value = 'http://www.w3.org/2005/Atom/extra'
-
-    expect(isUriOf(value, ['http://www.w3.org/2005/Atom'])).toBe(false)
-  })
-
-  it('should not match an empty list', () => {
-    const value = 'http://www.w3.org/2005/Atom'
-
-    expect(isUriOf(value, [])).toBe(false)
   })
 })
 

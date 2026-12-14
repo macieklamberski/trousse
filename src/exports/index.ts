@@ -173,7 +173,6 @@ export {
   isIpAddress,
   isRegionHostOf,
   isSubdomainOf,
-  isUriOf,
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,

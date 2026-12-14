@@ -1722,57 +1722,6 @@ export const foldUri = (uri: string): string => {
   return normalized.replace(emptyFragmentRegex, '')
 }
 
-type UriSets = {
-  exact: Set<string>
-  folded: Set<string>
-}
-
-// Callers pass the same lists on every call, so each list is folded once.
-const uriListSetsCache = new WeakMap<ReadonlyArray<string>, UriSets>()
-// Keyed by the uri, which callers pass from a short fixed set, so the map stays small.
-const uriSetsCache = new Map<string, UriSets>()
-
-const createUriSets = (uris: ReadonlyArray<string>): UriSets => {
-  return {
-    exact: new Set(uris.map((uri) => uri.trim().toLowerCase())),
-    folded: new Set(uris.map(foldUri)),
-  }
-}
-
-const getUriSets = (uris: string | ReadonlyArray<string>): UriSets => {
-  if (isString(uris)) {
-    let sets = uriSetsCache.get(uris)
-
-    if (!sets) {
-      sets = createUriSets([uris])
-      uriSetsCache.set(uris, sets)
-    }
-
-    return sets
-  }
-
-  let sets = uriListSetsCache.get(uris)
-
-  if (!sets) {
-    sets = createUriSets(uris)
-    uriListSetsCache.set(uris, sets)
-  }
-
-  return sets
-}
-
-// Whether the value names one of the uris in any spelling foldUri covers. Most values spell a
-// listed uri as written, so the exact lookup spares them the fold.
-export const isUriOf = (value: string, uris: string | ReadonlyArray<string>): boolean => {
-  const sets = getUriSets(uris)
-
-  if (sets.exact.has(value.trim().toLowerCase())) {
-    return true
-  }
-
-  return sets.folded.has(foldUri(value))
-}
-
 // Strips every leading `www` label. A host whose only other label is the top-level domain, like
 // `www.com`, keeps its last `www`.
 export const stripWww = (hostname: string): string => {
