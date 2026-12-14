@@ -94,7 +94,9 @@ export type UrlHooks = {
   resolveUrlFn?: ResolveUrlFn // Default: resolveUrl
   matchUrlFn?: MatchUrlFn // Default: the url as it arrived
   cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
-  onThrow?: UrlHookThrowFn // With it a throw is reported and counts as answering the input. Without it a throw reaches the caller
+  // With it a throw is reported and counts as answering the input. Without it a sync throw
+  // reaches the caller and a rejection is dropped.
+  onThrow?: UrlHookThrowFn
 }
 
 export type ComposedUrlHooks = {
