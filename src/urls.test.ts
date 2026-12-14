@@ -2496,6 +2496,20 @@ describe('fixMalformedScheme', () => {
 })
 
 describe('fixMalformedHost', () => {
+  it('should drop an empty port', () => {
+    const value = 'https://www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep a port', () => {
+    const value = 'https://www.example.com:8080/ep.mp3'
+    const expected = 'https://www.example.com:8080/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
   it('should drop a closing paren after the host', () => {
     const value = 'https://www.example.org)/'
     const expected = 'https://www.example.org/'
@@ -3908,6 +3922,49 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  it('should drop an encoded space opening a bare host', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a relative path with a base', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = '%20www.example.com/ep.mp3'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a path', () => {
+    const value = '%20/ep.mp3'
+    const expected = '%20/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop the empty port of a bare www host', () => {
+    const value = 'www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a dotted scheme with a path', () => {
+    const value = 'com.example.app:/callback'
+    const expected = 'com.example.app:/callback'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a working url with a www host', () => {
+    const value = 'https://www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   const blankEdgeCases = [
     [' htp://example.com/feed ', 'http://example.com/feed'],
     [' feed://example.com/feed ', 'https://example.com/feed'],

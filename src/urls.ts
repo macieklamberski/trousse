@@ -804,6 +804,13 @@ const httpsLetter = 's'
 const relativeLeadChars = ['/', '.', '?', '#']
 const localhostRegex = /^localhost(?:[:/?#]|$)/i
 const portRegex = /^\d+(?:[/?#]|$)/
+
+// A bare host opening with an encoded space, as in `%20www.example.com/ep.mp3`.
+const leadingEncodedBlankRegex = /^(?:%20|%c2%a0)+(?=[a-z\d-]+(?:\.[a-z\d-]+)+(?:[:/?#]|$))/i
+
+// A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
+// without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
+const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
@@ -898,7 +905,13 @@ const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
-const trailingHostJunkChars = [')', ',', "'", '&']
+const trailingHostJunkChars = [
+  ')',
+  ',',
+  "'",
+  '&',
+  ':', // An empty port, which the URL parser drops
+]
 
 // Repairs a host whose junk has one reading. Only the host between `//` and the first `/`, `?`, `#`
 // or `\` is read, so the path, the query, the fragment and a url carried in them stay as written.
@@ -1356,6 +1369,8 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
 
   if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
+    repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
+
     return addMissingScheme(repairedUrl)
   }
 
