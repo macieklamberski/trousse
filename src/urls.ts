@@ -12,6 +12,7 @@ import type {
   Pattern,
   RegistrableDomainOptions,
   RepairUrlFn,
+  ResolvedUrl,
   ResolveUrlFn,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
@@ -42,6 +43,11 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
     // biome-ignore lint/plugin/noBareNewUrl: This is parseUrl.
     return new URL(value, base)
   } catch {}
+}
+
+// Parses a url the composed url hooks resolved, so a string no hook was handed fails to compile.
+export const parseResolvedUrl = (url: ResolvedUrl): URL | undefined => {
+  return parseUrl(url)
 }
 
 export const getPathSegments = (value: string | URL): Array<string> => {

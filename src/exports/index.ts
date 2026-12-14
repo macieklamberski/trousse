@@ -170,6 +170,7 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseResolvedUrl,
   parseUrl,
   repairUrl,
   resolveFeedScheme,

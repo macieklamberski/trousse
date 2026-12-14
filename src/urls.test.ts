@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
+import type { HostPattern, NormalizeOptions, ParamOptions, ResolvedUrl } from './types.js'
 import {
   addMissingScheme,
   collapseSlashRuns,
@@ -46,6 +46,7 @@ import {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseResolvedUrl,
   parseUrl,
   repairUrl,
   resolveFeedScheme,
@@ -78,6 +79,25 @@ const defaultOptions: NormalizeOptions = {
   normalizeEncoding: true,
   normalizeUnicode: true,
 }
+
+describe('parseResolvedUrl', () => {
+  it('should parse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const hostname = parseResolvedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a string no hook resolved', () => {
+    const value = 'https://example.com/feed.xml'
+    // @ts-expect-error A raw string never reaches a parse without the url hooks.
+    const hostname = parseResolvedUrl(value)?.hostname
+    const expected = 'example.com'
+
+    expect(hostname).toBe(expected)
+  })
+})
 
 describe('parseUrl', () => {
   it('should parse a valid URL string', () => {
