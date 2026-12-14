@@ -9,9 +9,11 @@ import {
   isAnyOf,
   isLooseMatch,
   startsWithAnyOf,
+  toPatternList,
 } from './matching.js'
 
 const watchPathRegex = /\/watch\/(\w+)/
+const exampleRegex = /example/
 const repeatedLetterRegex = /x*/
 const globalIdRegex = /id=(\d+)/g
 
@@ -1071,5 +1073,27 @@ describe('execOn', () => {
     const capture = execOn(globalIdRegex, value)?.[1]
 
     expect(capture).toBe(expected)
+  })
+})
+
+describe('toPatternList', () => {
+  it('should wrap a string in a list', () => {
+    const value = 'example.com'
+    const expected = ['example.com']
+
+    expect(toPatternList(value)).toEqual(expected)
+  })
+
+  it('should wrap a regex in a list', () => {
+    const value = exampleRegex
+    const expected = [exampleRegex]
+
+    expect(toPatternList(value)).toEqual(expected)
+  })
+
+  it('should return a list as it is', () => {
+    const value = ['example.com', exampleRegex]
+
+    expect(toPatternList(value)).toBe(value)
   })
 })

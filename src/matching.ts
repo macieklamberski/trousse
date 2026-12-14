@@ -1,7 +1,6 @@
 import { isNullish, isString } from './is.js'
 import type { Nullish, Pattern } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
-import { toPatternList } from './utils/patterns.js'
 
 const whitespaceRegex = /\s+/
 // A backslash before `-` or a punctuator the `v` flag reserves when doubled (`&&`, `==`) is a
@@ -14,6 +13,12 @@ const regexEscapableCharsRegex = /[.*+?^${}()|[\]\\/&!#%,:;<=>@`~-]/g
 // See: https://infra.spec.whatwg.org/#ascii-case-insensitive.
 const foldText = (value: string): string => {
   return stripBlankEdges(value).toLowerCase()
+}
+
+export const toPatternList = (
+  patterns: Pattern | ReadonlyArray<Pattern>,
+): ReadonlyArray<Pattern> => {
+  return isString(patterns) || patterns instanceof RegExp ? [patterns] : patterns
 }
 
 // A global or sticky regex resumes from its lastIndex, so a shared pattern would alternate

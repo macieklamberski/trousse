@@ -63,6 +63,12 @@ export const isPlainObject = (value: unknown): value is Record<string, unknown> 
   return isObject(value) && Object.getPrototypeOf(value) === Object.prototype
 }
 
+// A promise from any realm or library: an object with a callable `then`, which instanceof Promise
+// misses for a promise from another realm, such as a jsdom window.
+export const isThenable = (value: unknown): value is PromiseLike<unknown> => {
+  return isObject(value) && 'then' in value && isFunction(value.then)
+}
+
 const whitespaceOnlyRegex = new RegExp(`^${blankCharacterClass}*$`, 'u')
 
 export const isNonEmptyString = (value: unknown): value is string => {

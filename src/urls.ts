@@ -1,7 +1,7 @@
 import { decodeHTMLStrict } from 'entities'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
-import { includesAnyOf, isAnyOf } from './matching.js'
+import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
 import { setKey } from './objects.js'
 import type { RepairUrlFn, ResolveUrlFn } from './types/hooks.js'
 import type {
@@ -14,11 +14,12 @@ import type {
   RegistrableDomainOptions,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
-import { toPatternList } from './utils/patterns.js'
 
 const httpSchemes = ['http:', 'https:']
 
-const placeholderBaseUrl = 'https://placeholder.invalid'
+// A base for parsing a relative url: `.invalid` never resolves, so no host list can match it.
+// See: https://www.rfc-editor.org/rfc/rfc6761#section-6.4.
+export const placeholderBaseUrl = 'https://placeholder.invalid'
 
 export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL | undefined => {
   if (isNullish(value)) {
@@ -63,7 +64,7 @@ export const getOrigin = (value: Nullish<string | URL>): string | undefined => {
 
 // A fully qualified `example.com.` ends in a dot that no domain pattern carries.
 // See: https://www.rfc-editor.org/rfc/rfc1034#section-3.1.
-const getHostname = (url: string | URL): string | undefined => {
+export const getHostname = (url: string | URL): string | undefined => {
   const hostname = parseUrl(url)?.hostname
 
   if (!hostname) {
@@ -208,6 +209,19 @@ export const isHttpUrl = (url: string | URL): boolean => {
   }
 
   return httpSchemes.includes(scheme)
+}
+
+export const parseHttpUrl = (
+  value: Nullish<string | URL>,
+  base?: string | URL,
+): URL | undefined => {
+  const url = parseUrl(value, base)
+
+  if (!url || !httpSchemes.includes(url.protocol)) {
+    return
+  }
+
+  return url
 }
 
 export const isHostOrSubdomainOf = (
@@ -497,7 +511,7 @@ const readPairs = (
   text: string | undefined,
   prefix: string,
   options?: ParamOptions,
-): ParamPairs | undefined => {
+): Array<[string, string]> | undefined => {
   if (text === undefined) {
     return
   }
@@ -545,6 +559,11 @@ const readQuerySource = (
   }
 
   return source
+}
+
+// Every pair of a url's query or a query string, its name and value decoded as a form, in order.
+export const getQueryPairs = (source: string | URL): Array<[string, string]> => {
+  return readPairs(source instanceof URL ? source.search : source, '?') ?? []
 }
 
 const readFragmentSource = (
@@ -1690,6 +1709,14 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
 // `www.com`, keeps its last `www`.
 export const stripWww = (hostname: string): string => {
   return hostname.replace(wwwPrefixRegex, '')
+}
+
+// A host and its `www.` form, bare first and in lowercase, so either spelling of a configured host
+// matches. `www.com` keeps its `www`, as stripWww keeps it.
+export const getWwwPair = (hostname: string): [string, string] => {
+  const bare = stripWww(hostname.toLowerCase())
+
+  return [bare, `www.${bare}`]
 }
 
 // Expects a URL.hostname: it checks the shape only, so `999.1.1.1`, which the URL parser rejects,
