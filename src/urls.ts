@@ -261,9 +261,12 @@ const javascriptSchemeRegex = /^javascript:/i
 
 const deadHrefs = ['', '#']
 
-// An empty, bare # or javascript: href looks clickable and goes nowhere.
+// An empty, bare # or javascript: href looks clickable and goes nowhere. Both tests read the href
+// as a browser does, so `\x01#` is a bare # and a lone NBSP is a relative path.
 export const isDeadHref = (href: string): boolean => {
-  return deadHrefs.includes(href.trim()) || javascriptSchemeRegex.test(stripUrlIgnorableChars(href))
+  const read = stripUrlIgnorableChars(href)
+
+  return deadHrefs.includes(read) || javascriptSchemeRegex.test(read)
 }
 
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
@@ -484,6 +487,12 @@ export const decodeFormPart = (part: string): string => {
   return decodePercent(part.replaceAll('+', ' '))
 }
 
+// URLSearchParams drops a `?` opening its text, so `page??utm_source=x` reads `utm_source` once
+// the url's own `?` is gone, and `#?a=1` reads `a` once the `#` is.
+const dropOpeningQuestionMark = (text: string): string => {
+  return text.startsWith('?') ? text.slice(1) : text
+}
+
 const readPairs = (
   text: string | undefined,
   prefix: string,
@@ -494,7 +503,8 @@ const readPairs = (
   }
 
   const pairs: Array<[string, string]> = []
-  const body = text.startsWith(prefix) ? text.slice(1) : text
+  const unprefixed = text.startsWith(prefix) ? text.slice(1) : text
+  const body = dropOpeningQuestionMark(unprefixed)
 
   for (const pair of body.split('&')) {
     if (!pair) {
@@ -545,13 +555,12 @@ const readFragmentSource = (
     return readPairs(source instanceof URL ? source.hash : source?.toString(), '#', options)
   }
 
-  // A `?` opening the fragment is dropped, as URLSearchParams drops one opening its text.
   if (source instanceof URL) {
-    return readPairs(source.hash.slice(1), '?', options)
+    return readPairs(source.hash, '#', options)
   }
 
   if (isString(source)) {
-    return readPairs(source.startsWith('#') ? source.slice(1) : source, '?', options)
+    return readPairs(source, '#', options)
   }
 
   return source
@@ -749,8 +758,10 @@ export const filterQuery = (url: URL, isKept: (name: string) => boolean): string
   const pairs = url.search
     .slice(1)
     .split('&')
-    .filter((pair) => {
-      const [name] = [...new URLSearchParams(pair).keys()]
+    .filter((pair, index) => {
+      const named = index === 0 ? dropOpeningQuestionMark(pair) : pair
+      const separator = named.indexOf('=')
+      const name = decodeFormPart(separator === -1 ? named : named.slice(0, separator))
 
       return !!name && isKept(name)
     })

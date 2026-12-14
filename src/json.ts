@@ -63,8 +63,11 @@ export const parseJson = <T = unknown>(value: Nullish<string>): T | undefined =>
     return
   }
 
+  // JSON.parse rejects a leading byte order mark, which a UTF-8 export can carry.
+  const json = value.startsWith('\ufeff') ? value.slice(1) : value
+
   // biome-ignore lint/plugin/useParseJson: This is parseJson.
   try {
-    return JSON.parse(value)
+    return JSON.parse(json)
   } catch {}
 }
