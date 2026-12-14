@@ -1,4 +1,4 @@
-import { isFunction, isObject } from './is.js'
+import { isFunction, isNonEmptyString, isObject } from './is.js'
 import { t } from './locales.js'
 import locales from './locales.json' with { type: 'json' }
 import type {
@@ -107,8 +107,16 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     return keepHttpUrl(answer)
   }
 
+  // A blank repair drops the url before any resolve hook sees it, since a resolver that joins it
+  // to the base would answer with the page itself.
   const repairAndResolveUrl: ResolveUrlFn = (url, baseUrl) => {
-    return resolve(repair(url, baseUrl), baseUrl)
+    const repaired = repair(url, baseUrl)
+
+    if (!isNonEmptyString(repaired)) {
+      return
+    }
+
+    return resolve(repaired, baseUrl)
   }
 
   const matchUrl: MatchUrlFn = (url) => {

@@ -252,6 +252,15 @@ describe('composeUrlHooks', () => {
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
   })
 
+  it('should drop a link that repairs to a blank string before a custom resolveUrlFn', () => {
+    const value = '&#32;'
+    const { repairAndResolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
   it('should answer with the blank string matchUrlFn returns', () => {
     const value = 'https://example.com/feed.xml'
     const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '' })
