@@ -98,14 +98,12 @@ export type UrlHooks = {
 }
 
 export type ComposedUrlHooks = {
-  repair: RepairUrlFn
-  resolveRepaired: ResolveUrlFn
-  readUrl: ResolveUrlFn
+  repairUrl: RepairUrlFn
+  resolveUrl: ResolveUrlFn // Takes a repaired url
+  repairAndResolveUrl: ResolveUrlFn
   matchUrl: MatchUrlFn
   cleanUrl: CleanUrlFn
 }
-
-export type ComposeUrlHooks = (hooks?: UrlHooks) => ComposedUrlHooks
 
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.

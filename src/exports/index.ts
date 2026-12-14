@@ -84,7 +84,6 @@ export type {
   AnyOf,
   CleanUrlFn,
   ComposedUrlHooks,
-  ComposeUrlHooks,
   DeepOmit,
   HostPattern,
   IsPlainObject,

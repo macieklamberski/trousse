@@ -1,11 +1,12 @@
 import { isFunction, isObject } from './is.js'
 import type {
   CleanUrlFn,
-  ComposeUrlHooks,
+  ComposedUrlHooks,
   MatchUrlFn,
   RepairUrlFn,
   ResolveUrlFn,
   UrlHookName,
+  UrlHooks,
   UrlHookThrowFn,
 } from './types.js'
 import { isHttpUrl, repairUrl, resolveUrl } from './urls.js'
@@ -80,7 +81,7 @@ const keepHttpUrl = (url: string | undefined): string | undefined => {
 // that throws counts as one that answered its input, so a throwing resolve hands on the repaired
 // url, which the guard keeps when absolute and drops when relative. Any answer a hook returns is
 // used as written, so a blank repair drops the url and a blank match or clean is the caller's.
-export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
+export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   const {
     repairUrlFn = repairUrl,
     resolveUrlFn = resolveUrl,
@@ -102,7 +103,7 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
     return answer
   }
 
-  const resolveRepaired: ResolveUrlFn = (url, baseUrl) => {
+  const resolve: ResolveUrlFn = (url, baseUrl) => {
     const answer = callUrlHook({
       call: () => resolveUrlFn(url, baseUrl),
       hook: 'resolveUrlFn',
@@ -115,8 +116,8 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
     return keepHttpUrl(answer)
   }
 
-  const readUrl: ResolveUrlFn = (url, baseUrl) => {
-    return resolveRepaired(repair(url, baseUrl), baseUrl)
+  const repairAndResolveUrl: ResolveUrlFn = (url, baseUrl) => {
+    return resolve(repair(url, baseUrl), baseUrl)
   }
 
   const matchUrl: MatchUrlFn = (url) => {
@@ -154,9 +155,9 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
   }
 
   return {
-    repair,
-    resolveRepaired,
-    readUrl,
+    repairUrl: repair,
+    resolveUrl: resolve,
+    repairAndResolveUrl,
     matchUrl,
     cleanUrl,
   }
