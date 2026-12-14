@@ -1,4 +1,4 @@
-import { isNonEmptyString } from './is.js'
+import { isFunction, isObject } from './is.js'
 import type {
   CleanUrlFn,
   ComposeUrlHooks,
@@ -22,7 +22,7 @@ type CallUrlHookOptions<TAnswer> = {
 }
 
 const reportRejection = async (
-  answer: Promise<unknown>,
+  answer: PromiseLike<unknown>,
   hook: UrlHookName,
   url: string,
   onThrow: UrlHookThrowFn | undefined,
@@ -30,19 +30,28 @@ const reportRejection = async (
   try {
     await answer
   } catch (error) {
-    onThrow?.(error, { hook, url })
+    // A rejection settles after the caller has its url, so an onThrow that throws here has no
+    // caller to reach and would end the process as an unhandled rejection.
+    try {
+      onThrow?.(error, { hook, url })
+    } catch {}
   }
 }
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> => {
+  return isObject(value) && 'then' in value && isFunction(value.then)
+}
+
 // The hooks are typed as sync. A promise is no url to a sync caller, so it gets the promised
-// answer, and its rejection is reported the same way as a throw.
+// answer, and its rejection is reported the same way as a throw. An onThrow that throws on a sync
+// throw lets the error reach the caller.
 const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => {
   const { call, hook, url, onThrow } = options
 
   try {
     const answer = call()
 
-    if (answer instanceof Promise) {
+    if (isThenable(answer)) {
       void reportRejection(answer, hook, url, onThrow)
 
       return options.promisedAnswer
@@ -67,8 +76,9 @@ const keepHttpUrl = (url: string | undefined): string | undefined => {
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
 // string once, resolve it against the base, then drop anything but an absolute http(s) url. A hook
 // that throws counts as one that answered its input, so a throwing resolve hands on the repaired
-// url, which the guard keeps when absolute and drops when relative.
-export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
+// url, which the guard keeps when absolute and drops when relative. Any answer a hook returns is
+// used as written, so a blank repair drops the url and a blank match or clean is the caller's.
+export const composeUrlHooks: ComposeUrlHooks = (hooks = {}) => {
   const {
     repairUrlFn = repairUrl,
     resolveUrlFn = resolveUrl,
@@ -76,16 +86,6 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
     cleanUrlFn,
     onThrow,
   } = hooks
-
-  // A hook that answers nothing, an empty or a blank string leaves the url as it arrived, as one
-  // that throws. Any other answer is used as written.
-  const readAnswer = (answer: string | undefined, url: string): string => {
-    if (!isNonEmptyString(answer)) {
-      return url
-    }
-
-    return answer
-  }
 
   const repair: RepairUrlFn = (url, baseUrl) => {
     const answer = callUrlHook({
@@ -97,7 +97,7 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
       promisedAnswer: url,
     })
 
-    return readAnswer(answer, url)
+    return answer
   }
 
   const resolveRepaired: ResolveUrlFn = (url, baseUrl) => {
@@ -145,7 +145,7 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
       promisedAnswer: url,
     })
 
-    return readAnswer(answer, url)
+    return answer
   }
 
   const cleanUrl: CleanUrlFn = (url) => {
@@ -162,7 +162,7 @@ export const composeUrlHooks: ComposeUrlHooks = (hooks) => {
       promisedAnswer: url,
     })
 
-    return readAnswer(answer, url)
+    return answer
   }
 
   return {

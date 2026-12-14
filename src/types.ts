@@ -114,7 +114,7 @@ export type ComposedUrlHooks = {
   cleanUrl: CleanUrlFn
 }
 
-export type ComposeUrlHooks = (hooks: UrlHooks) => ComposedUrlHooks
+export type ComposeUrlHooks = (hooks?: UrlHooks) => ComposedUrlHooks
 
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.

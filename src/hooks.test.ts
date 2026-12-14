@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { composeUrlHooks } from './hooks.js'
+import { sleep } from './timers.js'
 import type { RepairUrlFn, ResolveUrlFn, UrlHookThrowInfo } from './types.js'
 import { collapseSlashRuns } from './urls.js'
 
@@ -18,6 +19,15 @@ describe('composeUrlHooks', () => {
   const rejectingRepairUrlFn = (() => {
     return Promise.reject(new Error('The url hook failed'))
   }) as unknown as RepairUrlFn
+  // biome-ignore lint/plugin/noDoubleCast: A caller can pass a hook answering a non-native promise.
+  const thenableRepairUrlFn = (() => {
+    // biome-ignore lint/suspicious/noThenProperty: The hook answers a non-native promise.
+    return { then: (_resolve: unknown, reject: (error: Error) => void) => reject(new Error('x')) }
+  }) as unknown as RepairUrlFn
+
+  const rethrow = (error: unknown): never => {
+    throw error
+  }
 
   it('should repair a missing scheme colon before resolving', () => {
     const value = 'http//example.com/feed.xml'
@@ -162,24 +172,79 @@ describe('composeUrlHooks', () => {
     const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
 
     readUrl(value, baseUrl)
-    await Promise.resolve()
-    await Promise.resolve()
+    await sleep(0)
 
     expect(reports).toEqual(expected)
   })
 
-  it('should keep the link matchUrlFn answers with a blank string', () => {
+  it('should report the rejection of a thenable repairUrlFn answer', async () => {
     const value = 'https://example.com/feed.xml'
-    const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '   ' })
+    const reports: Array<UrlHookThrowInfo> = []
+    const { readUrl } = composeUrlHooks({
+      repairUrlFn: thenableRepairUrlFn,
+      onThrow: (_error, info) => reports.push(info),
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
+
+    readUrl(value, baseUrl)
+    await sleep(0)
+
+    expect(reports).toEqual(expected)
+  })
+
+  it('should let a sync throw reach the caller through a rethrowing onThrow', () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: throwingHook, onThrow: rethrow })
+    const throwing = () => readUrl(value, baseUrl)
+
+    expect(throwing).toThrow('The url hook failed')
+  })
+
+  it('should keep a rejection from a rethrowing onThrow inside the helper', async () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: rejectingRepairUrlFn, onThrow: rethrow })
     const expected = 'https://example.com/feed.xml'
+
+    const resolved = readUrl(value, baseUrl)
+    await sleep(0)
+
+    expect(resolved).toBe(expected)
+  })
+
+  it('should drop the link repairUrlFn answers with an empty string', () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: () => '' })
+
+    expect(readUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a link that repairs to a blank string', () => {
+    const value = '&#32;'
+    const { readUrl } = composeUrlHooks({})
+
+    expect(readUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should answer with the blank string matchUrlFn returns', () => {
+    const value = 'https://example.com/feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '' })
+    const expected = ''
 
     expect(matchUrl(value)).toBe(expected)
   })
 
-  it('should keep the link repairUrlFn answers with an empty string', () => {
+  it('should answer with the blank string cleanUrlFn returns', () => {
     const value = 'https://example.com/feed.xml'
-    const { readUrl } = composeUrlHooks({ repairUrlFn: () => '' })
-    const expected = 'https://example.com/feed.xml'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => '' })
+    const expected = ''
+
+    expect(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should compose the default hooks when called without any', () => {
+    const value = 'feed.xml'
+    const { readUrl } = composeUrlHooks()
+    const expected = 'https://example.org/blog/feed.xml'
 
     expect(readUrl(value, baseUrl)).toBe(expected)
   })
