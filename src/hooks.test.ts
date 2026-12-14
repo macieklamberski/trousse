@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test'
 import { composeUrlHooks } from './hooks.js'
 import { sleep } from './timers.js'
 import type { RawUrl, RepairUrlFn, ResolveUrlFn, UrlHookThrowInfo } from './types.js'
-import { collapseSlashRuns } from './urls.js'
+import { collapseSlashRuns, parseResolvedUrl } from './urls.js'
 
 describe('composeUrlHooks', () => {
   const baseUrl = 'https://example.org/blog/'
@@ -405,6 +405,47 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.com/feed.xml'
 
     expect<string>(cleaned).toBe(expected)
+  })
+
+  it('should take a repaired url as matchUrl input', () => {
+    const value = '/feed.xml' as RawUrl
+    const { matchUrl, repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    const expected = '/feed.xml'
+
+    expect<string>(matchUrl(repaired)).toBe(expected)
+  })
+
+  it('should take a resolved or a repaired url as matchUrl input', () => {
+    const value = '/feed.xml' as RawUrl
+    const { matchUrl, repairUrl, resolveUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    const resolved = resolveUrl(repaired)
+    const expected = '/feed.xml'
+
+    expect<string>(matchUrl(resolved ?? repaired)).toBe(expected)
+  })
+
+  it('should refuse a matched url as matchUrl input', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
+    const matched = matchUrl(value)
+    // @ts-expect-error A compare key is never matched again.
+    const twice = matchUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(twice).toBe(expected)
+  })
+
+  it('should answer cleanUrl with a plain string, since cleanUrlFn can answer anything', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => 'feed.xml' })
+    const cleaned = cleanUrl(value)
+    // @ts-expect-error A cleaned url is no resolved url.
+    const pathname = parseResolvedUrl(cleaned)?.pathname
+    const expected = undefined
+
+    expect(pathname).toBe(expected)
   })
 
   it('should take a plain string as matchUrl input', () => {

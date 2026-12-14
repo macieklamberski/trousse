@@ -136,8 +136,10 @@ export type ComposedUrlHooks = {
     url: TUrl & UrlInput<TUrl, 'raw'>,
     baseUrl?: string,
   ) => ResolvedUrl | undefined
-  matchUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => MatchedUrl
-  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => ResolvedUrl
+  // A url resolveUrlFn rejected is still matched, so a repaired url is read too.
+  matchUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved' | 'repaired'>) => MatchedUrl
+  // Any string cleanUrlFn answers with is the caller's, so the answer carries no brand.
+  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => string
 }
 
 // See: https://www.rfc-editor.org/rfc/rfc3986.

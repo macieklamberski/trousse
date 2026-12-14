@@ -126,7 +126,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   }
 
   const matchUrl: ComposedUrlHooks['matchUrl'] = (url) => {
-    // Without a match hook the resolved url is its own compare key.
+    // Without a match hook the url is its own compare key.
     if (!matchUrlFn) {
       const unmatched: string = url
 
@@ -147,9 +147,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
   const cleanUrl: ComposedUrlHooks['cleanUrl'] = (url) => {
     if (!cleanUrlFn) {
-      const uncleaned: string = url
-
-      return uncleaned as ResolvedUrl
+      return url
     }
 
     const answer = callUrlHook({
@@ -161,7 +159,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       promisedAnswer: url,
     })
 
-    return answer as ResolvedUrl
+    return answer
   }
 
   return {
