@@ -1712,9 +1712,14 @@ export const stripWww = (hostname: string): string => {
 }
 
 // A host and its `www.` form, bare first and in lowercase, so either spelling of a configured host
-// matches. `www.com` keeps its `www`, as stripWww keeps it.
-export const getWwwPair = (hostname: string): [string, string] => {
+// matches. A host with no `www.` form comes back alone: `www.com`, which stripWww keeps, an IP
+// address and a single label such as `localhost`.
+export const getWwwPair = (hostname: string): Array<string> => {
   const bare = stripWww(hostname.toLowerCase())
+
+  if (bare.startsWith('www.') || !bare.includes('.') || isIpAddress(bare)) {
+    return [bare]
+  }
 
   return [bare, `www.${bare}`]
 }
