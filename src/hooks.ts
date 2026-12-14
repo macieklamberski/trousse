@@ -116,7 +116,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   // A blank repair drops the url before any resolve hook sees it, since a resolver that joins it
   // to the base would answer with the page itself.
   const repairAndResolveUrl: ComposedUrlHooks['repairAndResolveUrl'] = (url, baseUrl) => {
-    const repaired = repair(url, baseUrl)
+    const repaired = repair<string>(url, baseUrl)
 
     if (!isNonEmptyString(repaired)) {
       return
@@ -147,7 +147,9 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
   const cleanUrl: ComposedUrlHooks['cleanUrl'] = (url) => {
     if (!cleanUrlFn) {
-      return url
+      const uncleaned: string = url
+
+      return uncleaned as ResolvedUrl
     }
 
     const answer = callUrlHook({

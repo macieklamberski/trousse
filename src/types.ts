@@ -117,12 +117,27 @@ export type UrlHooks = {
   onThrow?: UrlHookThrowFn
 }
 
+// A plain string, or a url of the stage the hook reads. A url of any other stage is never.
+type UrlInput<TUrl extends string, TStage extends string> =
+  TUrl extends UrlStage<string> ? (TUrl extends UrlStage<TStage> ? TUrl : never) : TUrl
+
+// Each member takes a plain string or the brand it reads and refuses any other brand, so a url a
+// hook already answered with never reaches repair again.
 export type ComposedUrlHooks = {
-  repairUrl: (url: RawUrl, baseUrl?: string) => RepairedUrl
-  resolveUrl: (url: RepairedUrl, baseUrl?: string) => ResolvedUrl | undefined
-  repairAndResolveUrl: (url: RawUrl, baseUrl?: string) => ResolvedUrl | undefined
-  matchUrl: (url: ResolvedUrl) => MatchedUrl
-  cleanUrl: (url: ResolvedUrl) => ResolvedUrl
+  repairUrl: <TUrl extends string>(
+    url: TUrl & UrlInput<TUrl, 'raw'>,
+    baseUrl?: string,
+  ) => RepairedUrl
+  resolveUrl: <TUrl extends string>(
+    url: TUrl & UrlInput<TUrl, 'repaired'>,
+    baseUrl?: string,
+  ) => ResolvedUrl | undefined
+  repairAndResolveUrl: <TUrl extends string>(
+    url: TUrl & UrlInput<TUrl, 'raw'>,
+    baseUrl?: string,
+  ) => ResolvedUrl | undefined
+  matchUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => MatchedUrl
+  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => ResolvedUrl
 }
 
 // See: https://www.rfc-editor.org/rfc/rfc3986.
