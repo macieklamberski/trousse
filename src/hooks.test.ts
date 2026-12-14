@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test'
 import { composeUrlHooks } from './hooks.js'
 import { sleep } from './timers.js'
-import type { RepairUrlFn, ResolveUrlFn, UrlHookThrowInfo } from './types.js'
-import { collapseSlashRuns } from './urls.js'
+import type { RawUrl, RepairUrlFn, ResolveUrlFn, UrlHookThrowInfo } from './types.js'
+import { collapseSlashRuns, parseResolvedUrl } from './urls.js'
 
 describe('composeUrlHooks', () => {
   const baseUrl = 'https://example.org/blog/'
@@ -36,7 +36,7 @@ describe('composeUrlHooks', () => {
     const expected = 'http://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should resolve a relative link against the base', () => {
@@ -44,7 +44,7 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.org/blog/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should resolve a protocol-relative link over https', () => {
@@ -52,7 +52,7 @@ describe('composeUrlHooks', () => {
     const expected = 'https://cdn.example.com/a.png'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop a link of another scheme', () => {
@@ -60,7 +60,7 @@ describe('composeUrlHooks', () => {
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop an empty link', () => {
@@ -68,7 +68,7 @@ describe('composeUrlHooks', () => {
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop a blank link', () => {
@@ -76,7 +76,7 @@ describe('composeUrlHooks', () => {
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should repair a link once', () => {
@@ -84,7 +84,7 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.com/a?q=&lt;b'
     const { repairAndResolveUrl } = composeUrlHooks({})
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should resolve the input of a throwing repairUrlFn', () => {
@@ -92,7 +92,7 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.com/a?b=1&amp;c=2'
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: throwingHook, onThrow: ignore })
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should keep an absolute url a throwing resolveUrlFn was handed', () => {
@@ -100,7 +100,7 @@ describe('composeUrlHooks', () => {
     const expected = 'https://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop a relative url a throwing resolveUrlFn was handed', () => {
@@ -108,7 +108,7 @@ describe('composeUrlHooks', () => {
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: throwingHook, onThrow: ignore })
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop a resolveUrlFn answer of another scheme', () => {
@@ -116,7 +116,7 @@ describe('composeUrlHooks', () => {
     const expected = undefined
     const { repairAndResolveUrl } = composeUrlHooks({ resolveUrlFn: () => 'javascript:alert(1)' })
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should report a throwing repairUrlFn with the url it was handed', () => {
@@ -157,7 +157,7 @@ describe('composeUrlHooks', () => {
     })
     const expected = 'https://example.org/feed.xml'
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop the answer of an async resolveUrlFn', () => {
@@ -269,7 +269,7 @@ describe('composeUrlHooks', () => {
     const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '' })
     const expected = ''
 
-    expect(matchUrl(value)).toBe(expected)
+    expect<string>(matchUrl(value)).toBe(expected)
   })
 
   it('should answer with the blank string cleanUrlFn returns', () => {
@@ -277,7 +277,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => '' })
     const expected = ''
 
-    expect(cleanUrl(value)).toBe(expected)
+    expect<string>(cleanUrl(value)).toBe(expected)
   })
 
   it('should compose the default hooks when called without any', () => {
@@ -285,7 +285,7 @@ describe('composeUrlHooks', () => {
     const { repairAndResolveUrl } = composeUrlHooks()
     const expected = 'https://example.org/blog/feed.xml'
 
-    expect(repairAndResolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should not repair a url resolveUrl is handed', () => {
@@ -293,7 +293,7 @@ describe('composeUrlHooks', () => {
     const { resolveUrl } = composeUrlHooks({})
     const expected = 'https://example.com/a?q=&lt;b'
 
-    expect(resolveUrl(value, baseUrl)).toBe(expected)
+    expect<string | undefined>(resolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should keep the url when no matchUrlFn is set', () => {
@@ -301,7 +301,7 @@ describe('composeUrlHooks', () => {
     const { matchUrl } = composeUrlHooks({})
     const expected = 'https://example.com//feed.xml'
 
-    expect(matchUrl(value)).toBe(expected)
+    expect<string>(matchUrl(value)).toBe(expected)
   })
 
   it('should answer with the matchUrlFn result', () => {
@@ -309,7 +309,7 @@ describe('composeUrlHooks', () => {
     const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
     const expected = 'https://example.com/feed.xml'
 
-    expect(matchUrl(value)).toBe(expected)
+    expect<string>(matchUrl(value)).toBe(expected)
   })
 
   it('should keep the url a throwing matchUrlFn was handed', () => {
@@ -317,7 +317,7 @@ describe('composeUrlHooks', () => {
     const { matchUrl } = composeUrlHooks({ matchUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com//feed.xml'
 
-    expect(matchUrl(value)).toBe(expected)
+    expect<string>(matchUrl(value)).toBe(expected)
   })
 
   it('should answer with the cleanUrlFn result', () => {
@@ -325,7 +325,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => url.split('?')[0] })
     const expected = 'https://example.com/feed.xml'
 
-    expect(cleanUrl(value)).toBe(expected)
+    expect<string>(cleanUrl(value)).toBe(expected)
   })
 
   it('should keep the url a throwing cleanUrlFn was handed', () => {
@@ -333,7 +333,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
-    expect(cleanUrl(value)).toBe(expected)
+    expect<string>(cleanUrl(value)).toBe(expected)
   })
 
   it('should keep the url when no cleanUrlFn is set', () => {
@@ -341,6 +341,129 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({})
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
-    expect(cleanUrl(value)).toBe(expected)
+    expect<string>(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a repaired url as repair input, since a second pass decodes it again', () => {
+    const value = 'https://example.com/a?q=&amp;lt;b' as RawUrl
+    const { repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    // @ts-expect-error A repaired url is never repaired again.
+    const twice = repairUrl(repaired)
+    const expected = 'https://example.com/a?q=<b'
+
+    expect<string>(twice).toBe(expected)
+  })
+
+  it('should refuse a resolved url as repair input', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never repaired again.
+    const twice = repairAndResolveUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string | undefined>(twice).toBe(expected)
+  })
+
+  it('should refuse a resolved url as repairUrl input', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl, repairUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never repaired again.
+    const twice = repairUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(twice).toBe(expected)
+  })
+
+  it('should refuse a raw url as resolveUrl input', () => {
+    const value = 'feed.xml' as RawUrl
+    const { resolveUrl } = composeUrlHooks()
+    // @ts-expect-error A raw url is repaired before it is resolved.
+    const resolved = resolveUrl(value, baseUrl)
+    const expected = 'https://example.org/blog/feed.xml'
+
+    expect<string | undefined>(resolved).toBe(expected)
+  })
+
+  it('should refuse a raw url as matchUrl input', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { matchUrl } = composeUrlHooks()
+    // @ts-expect-error A raw url never reaches a compare without the hooks.
+    const matched = matchUrl(value)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(matched).toBe(expected)
+  })
+
+  it('should refuse a raw url as cleanUrl input', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { cleanUrl } = composeUrlHooks()
+    // @ts-expect-error A raw url never reaches the output without the hooks.
+    const cleaned = cleanUrl(value)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(cleaned).toBe(expected)
+  })
+
+  it('should take a repaired url as matchUrl input', () => {
+    const value = '/feed.xml' as RawUrl
+    const { matchUrl, repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    const expected = '/feed.xml'
+
+    expect<string>(matchUrl(repaired)).toBe(expected)
+  })
+
+  it('should take a resolved or a repaired url as matchUrl input', () => {
+    const value = '/feed.xml' as RawUrl
+    const { matchUrl, repairUrl, resolveUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    const resolved = resolveUrl(repaired)
+    const expected = '/feed.xml'
+
+    expect<string>(matchUrl(resolved ?? repaired)).toBe(expected)
+  })
+
+  it('should refuse a matched url as matchUrl input', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
+    const matched = matchUrl(value)
+    // @ts-expect-error A compare key is never matched again.
+    const twice = matchUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(twice).toBe(expected)
+  })
+
+  it('should answer cleanUrl with a plain string, since cleanUrlFn can answer anything', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => 'feed.xml' })
+    const cleaned = cleanUrl(value)
+    // @ts-expect-error A cleaned url is no resolved url.
+    const pathname = parseResolvedUrl(cleaned)?.pathname
+    const expected = undefined
+
+    expect(pathname).toBe(expected)
+  })
+
+  it('should take a plain string as matchUrl input', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(matchUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a matched url as cleanUrl input', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl, matchUrl } = composeUrlHooks()
+    const matched = matchUrl(value)
+    // @ts-expect-error A compare key is never written out.
+    const cleaned = cleanUrl(matched)
+    const expected = 'https://example.com/feed.xml?utm_source=feed'
+
+    expect<string>(cleaned).toBe(expected)
   })
 })

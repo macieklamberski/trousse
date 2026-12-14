@@ -5,13 +5,16 @@ import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
 import type {
   HostPattern,
+  MatchedUrl,
   NormalizeOptions,
   Nullish,
   ParamOptions,
   ParamSource,
   Pattern,
+  RawUrl,
   RegistrableDomainOptions,
   RepairUrlFn,
+  ResolvedUrl,
   ResolveUrlFn,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
@@ -42,6 +45,35 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
     // biome-ignore lint/plugin/noBareNewUrl: This is parseUrl.
     return new URL(value, base)
   } catch {}
+}
+
+type ToRawUrl = {
+  (url: string): RawUrl
+  (url: Nullish<string>): RawUrl | undefined
+}
+
+// Marks a string read from input as a raw url, so it reaches the composed url hooks first.
+export const toRawUrl: ToRawUrl = ((url: Nullish<string>) => {
+  if (isNullish(url)) {
+    return
+  }
+
+  return url
+}) as ToRawUrl
+
+// Parses a url the composed url hooks resolved, so a string no hook was handed fails to compile.
+export const parseResolvedUrl = (url: Nullish<ResolvedUrl>): URL | undefined => {
+  return parseUrl(url)
+}
+
+// Parses the composed match hook's answer. A url resolveUrlFn rejected is matched as repaired and
+// may name no host, so a caller can pass a base. A blank answer names no url, not the base.
+export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL | undefined => {
+  if (!url) {
+    return
+  }
+
+  return parseUrl(url, baseUrl)
 }
 
 export const getPathSegments = (value: string | URL): Array<string> => {
