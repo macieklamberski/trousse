@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'bun:test'
-import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
+import type {
+  HostPattern,
+  NormalizeOptions,
+  ParamOptions,
+  RepairUrlFn,
+  ResolveUrlFn,
+  UrlHookThrowInfo,
+} from './types.js'
 import {
   addMissingScheme,
   collapseSlashRuns,
   composeFragment,
   composeQuery,
+  composeUrlHooks,
   createUrlSpellings,
   createUrlVariants,
   decodeBase64,
@@ -3548,6 +3556,175 @@ describe('upgradeScheme', () => {
     it('should leave an empty string unchanged', () => {
       expect(upgradeScheme('')).toBe('')
     })
+  })
+})
+
+describe('composeUrlHooks', () => {
+  const baseUrl = 'https://example.org/blog/'
+
+  const throwingHook = (): never => {
+    throw new Error('The url hook failed')
+  }
+
+  // biome-ignore lint/plugin/noDoubleCast: A caller can pass an async hook the sync type allows.
+  const asyncRepairUrlFn = ((url: string) => Promise.resolve(url)) as unknown as RepairUrlFn
+  // biome-ignore lint/plugin/noDoubleCast: A caller can pass an async hook the sync type allows.
+  const asyncResolveUrlFn = ((url: string) => Promise.resolve(url)) as unknown as ResolveUrlFn
+  // biome-ignore lint/plugin/noDoubleCast: A caller can pass an async hook the sync type allows.
+  const rejectingRepairUrlFn = (() => {
+    return Promise.reject(new Error('The url hook failed'))
+  }) as unknown as RepairUrlFn
+
+  it('should report a throwing repairUrlFn with the url it was handed', () => {
+    const value = 'https://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { readUrl } = composeUrlHooks({
+      repairUrlFn: throwingHook,
+      onThrow: (_error, info) => reports.push(info),
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
+
+    readUrl(value, baseUrl)
+
+    expect(reports).toEqual(expected)
+  })
+
+  it('should report a throwing resolveUrlFn with the repaired url', () => {
+    const value = 'httpss://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { readUrl } = composeUrlHooks({
+      resolveUrlFn: throwingHook,
+      onThrow: (_error, info) => reports.push(info),
+    })
+    const expected: Array<UrlHookThrowInfo> = [
+      { hook: 'resolveUrlFn', url: 'https://example.com/feed.xml' },
+    ]
+
+    readUrl(value, baseUrl)
+
+    expect(reports).toEqual(expected)
+  })
+
+  it('should resolve the input of an async repairUrlFn', () => {
+    const value = '/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: asyncRepairUrlFn })
+    const expected = 'https://example.org/feed.xml'
+
+    expect(readUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop the answer of an async resolveUrlFn', () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ resolveUrlFn: asyncResolveUrlFn })
+
+    expect(readUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should report the rejection of an async repairUrlFn', async () => {
+    const value = 'https://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { readUrl } = composeUrlHooks({
+      repairUrlFn: rejectingRepairUrlFn,
+      onThrow: (_error, info) => reports.push(info),
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
+
+    readUrl(value, baseUrl)
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(reports).toEqual(expected)
+  })
+
+  it('should drop a link repairUrlFn answers with an empty string', () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: () => '' })
+
+    expect(readUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should keep the link repairUrlFn answers empty for when emptyAnswer is keepInput', () => {
+    const value = 'https://example.com/feed.xml'
+    const { readUrl } = composeUrlHooks({ repairUrlFn: () => '', emptyAnswer: 'keepInput' })
+    const expected = 'https://example.com/feed.xml'
+
+    expect(readUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should not repair a url resolveRepaired is handed', () => {
+    const value = 'https://example.com/a?q=&lt;b'
+    const { resolveRepaired } = composeUrlHooks({})
+    const expected = 'https://example.com/a?q=&lt;b'
+
+    expect(resolveRepaired(value, baseUrl)).toBe(expected)
+  })
+
+  it('should read every link of a reader against its base', () => {
+    const value = 'feed.xml'
+    const reader = composeUrlHooks({}).createReader(baseUrl)
+    const expected = 'https://example.org/blog/feed.xml'
+
+    expect(reader(value)).toBe(expected)
+  })
+
+  it('should carry the base on the reader', () => {
+    const reader = composeUrlHooks({}).createReader(baseUrl)
+
+    expect(reader.baseUrl).toBe(baseUrl)
+  })
+
+  it('should read a missing link as nothing', () => {
+    const reader = composeUrlHooks({}).createReader(baseUrl)
+
+    expect(reader(undefined)).toBeUndefined()
+  })
+
+  it('should keep the url when no matchUrlFn is set', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({})
+    const expected = 'https://example.com//feed.xml'
+
+    expect(matchUrl(value)).toBe(expected)
+  })
+
+  it('should answer with the matchUrlFn result', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
+    const expected = 'https://example.com/feed.xml'
+
+    expect(matchUrl(value)).toBe(expected)
+  })
+
+  it('should keep the url a throwing matchUrlFn was handed', () => {
+    const value = 'https://example.com//feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: throwingHook })
+    const expected = 'https://example.com//feed.xml'
+
+    expect(matchUrl(value)).toBe(expected)
+  })
+
+  it('should answer with the cleanUrlFn result', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => url.split('?')[0] })
+    const expected = 'https://example.com/feed.xml'
+
+    expect(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should keep the url a throwing cleanUrlFn was handed', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook })
+    const expected = 'https://example.com/feed.xml?utm_source=feed'
+
+    expect(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should keep the url when no cleanUrlFn is set', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({})
+    const expected = 'https://example.com/feed.xml?utm_source=feed'
+
+    expect(cleanUrl(value)).toBe(expected)
   })
 })
 

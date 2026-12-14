@@ -78,6 +78,54 @@ export type MatchUrlFn = (url: string) => string
 // Turns a resolved url into the form written to the output.
 export type CleanUrlFn = (url: string) => string
 
+// The caller hook a throw or a rejection came from.
+export type UrlHookName = 'repairUrlFn' | 'resolveUrlFn' | 'matchUrlFn' | 'cleanUrlFn'
+
+// Reports a throwing or rejecting url hook. The package decides what a report does.
+export type UrlHookThrowInfo = {
+  hook: UrlHookName
+  url: string // The url the hook was handed
+}
+
+export type UrlHookThrowFn = (error: unknown, info: UrlHookThrowInfo) => void
+
+export type UrlHooks = {
+  repairUrlFn?: RepairUrlFn // Default: repairUrl
+  resolveUrlFn?: ResolveUrlFn // Default: resolveUrl
+  matchUrlFn?: MatchUrlFn // Default: the url as it arrived
+  cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
+  onThrow?: UrlHookThrowFn // Without it a throw is silent and the hook counts as answering its input
+  emptyAnswer?: 'use' | 'keepInput' // An empty string from repair, match or clean, default 'use'
+}
+
+// Reads one url against a fixed base, carrying that base.
+export type UrlReader = {
+  (url: string | undefined): string | undefined
+  baseUrl?: string
+}
+
+export type CreateUrlReader = (baseUrl?: string) => UrlReader
+
+export type ComposedUrlHooks = {
+  repair: RepairUrlFn
+  resolveRepaired: ResolveUrlFn
+  readUrl: ResolveUrlFn
+  createReader: CreateUrlReader
+  matchUrl: MatchUrlFn
+  cleanUrl: CleanUrlFn
+}
+
+export type ComposeUrlHooks = (hooks: UrlHooks) => ComposedUrlHooks
+
+// One case every package's url reading must pass, run through its own entry with these hooks.
+export type UrlHookCase = {
+  name: string
+  hooks: UrlHooks
+  url: string
+  baseUrl?: string
+  expected: string | undefined
+}
+
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.
 // See: https://www.rfc-editor.org/rfc/rfc3987.

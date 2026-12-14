@@ -1,4 +1,5 @@
 export { trimArray } from '../arrays.js'
+export { urlHookCases } from '../cases.js'
 export {
   coerceArray,
   coerceBoolean,
@@ -82,6 +83,9 @@ export { sleep } from '../timers.js'
 export type {
   AnyOf,
   CleanUrlFn,
+  ComposedUrlHooks,
+  ComposeUrlHooks,
+  CreateUrlReader,
   DeepOmit,
   HostPattern,
   IsPlainObject,
@@ -100,6 +104,12 @@ export type {
   ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
+  UrlHookCase,
+  UrlHookName,
+  UrlHooks,
+  UrlHookThrowFn,
+  UrlHookThrowInfo,
+  UrlReader,
   WeightedMimeType,
 } from '../types.js'
 export {
@@ -107,6 +117,7 @@ export {
   collapseSlashRuns,
   composeFragment,
   composeQuery,
+  composeUrlHooks,
   createUrlSpellings,
   createUrlVariants,
   decodeBase64,
