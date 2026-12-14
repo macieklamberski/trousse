@@ -35,7 +35,14 @@ export {
   webImageExtensions,
   webVideoExtensions,
 } from '../files.js'
-export { composeUrlHooks } from '../hooks.js'
+export {
+  composeUrlHooks,
+  parseBuiltUrl,
+  parseMatchedUrl,
+  parseResolvedUrl,
+  toBuiltUrl,
+  toRawUrl,
+} from '../hooks.js'
 export {
   isBoolean,
   isFiniteNumber,
@@ -81,15 +88,27 @@ export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
 export { trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type {
-  AnyOf,
+  BuiltUrl,
   CleanUrlFn,
   ComposedUrlHooks,
+  MatchedUrl,
+  MatchUrlFn,
+  RawUrl,
+  RepairedUrl,
+  RepairUrlFn,
+  ResolvedUrl,
+  ResolveUrlFn,
+  UrlHookName,
+  UrlHooks,
+  UrlHookThrowFn,
+  UrlHookThrowInfo,
+} from '../types/hooks.js'
+export type {
+  AnyOf,
   DeepOmit,
   HostPattern,
   IsPlainObject,
   LocaleOptions,
-  MatchedUrl,
-  MatchUrlFn,
   MaybePromise,
   NormalizeOptions,
   Nullish,
@@ -98,18 +117,9 @@ export type {
   PartialNullish,
   Pattern,
   QueryParamPredicate,
-  RawUrl,
   RegistrableDomainOptions,
-  RepairedUrl,
-  RepairUrlFn,
-  ResolvedUrl,
-  ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
-  UrlHookName,
-  UrlHooks,
-  UrlHookThrowFn,
-  UrlHookThrowInfo,
   WeightedMimeType,
 } from '../types.js'
 export {
@@ -158,8 +168,6 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
-  parseMatchedUrl,
-  parseResolvedUrl,
   parseUrl,
   repairUrl,
   resolveFeedScheme,
@@ -167,7 +175,6 @@ export {
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
-  toRawUrl,
   trimUrlValues,
   upgradeScheme,
 } from '../urls.js'

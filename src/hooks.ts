@@ -1,16 +1,19 @@
-import { isFunction, isNonEmptyString, isObject } from './is.js'
+import { isFunction, isNonEmptyString, isNullish, isObject } from './is.js'
 import { t } from './locales.js'
 import locales from './locales.json' with { type: 'json' }
 import type {
+  BuiltUrl,
   ComposedUrlHooks,
   MatchedUrl,
+  RawUrl,
   RepairedUrl,
   ResolvedUrl,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
-} from './types.js'
-import { isHttpUrl, repairUrl, resolveUrl } from './urls.js'
+} from './types/hooks.js'
+import type { Nullish } from './types.js'
+import { isHttpUrl, parseUrl, repairUrl, resolveUrl } from './urls.js'
 
 type CallUrlHookOptions<TAnswer> = {
   call: () => TAnswer
@@ -169,4 +172,57 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     matchUrl,
     cleanUrl,
   }
+}
+
+type ToRawUrl = {
+  (url: string): RawUrl
+  (url: Nullish<string>): RawUrl | undefined
+}
+
+// Marks a string read from input as a raw url, so it reaches the composed url hooks first.
+export const toRawUrl: ToRawUrl = ((url: Nullish<string>) => {
+  if (isNullish(url)) {
+    return
+  }
+
+  return url
+}) as ToRawUrl
+
+// Parses a url the composed url hooks resolved, so a string no hook was handed fails to compile.
+export const parseResolvedUrl = (url: Nullish<ResolvedUrl>): URL | undefined => {
+  return parseUrl(url)
+}
+
+// Parses the composed match hook's answer. A url resolveUrlFn rejected is matched as repaired and
+// may name no host, so a caller can pass a base. A blank answer names no url, not the base.
+export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL | undefined => {
+  if (!url) {
+    return
+  }
+
+  return parseUrl(url, baseUrl)
+}
+
+type ToBuiltUrl = {
+  (url: string): BuiltUrl
+  (url: Nullish<string>): BuiltUrl | undefined
+}
+
+// Marks a url a package built from literals and checked values, never one read from input.
+export const toBuiltUrl: ToBuiltUrl = ((url: Nullish<string>) => {
+  if (isNullish(url)) {
+    return
+  }
+
+  return url
+}) as ToBuiltUrl
+
+// Parses a url a package built itself, so a string read from input fails to compile. A blank url
+// names no url, not the base.
+export const parseBuiltUrl = (url: Nullish<BuiltUrl>, baseUrl?: string): URL | undefined => {
+  if (!url) {
+    return
+  }
+
+  return parseUrl(url, baseUrl)
 }
