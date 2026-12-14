@@ -158,6 +158,7 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseMatchedUrl,
   parseResolvedUrl,
   parseUrl,
   repairUrl,
@@ -166,6 +167,7 @@ export {
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
+  toRawUrl,
   trimUrlValues,
   upgradeScheme,
 } from '../urls.js'
