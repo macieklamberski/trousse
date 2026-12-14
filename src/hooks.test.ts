@@ -164,7 +164,21 @@ describe('composeUrlHooks', () => {
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
   })
 
-  it('should report the rejection of an async repairUrlFn', async () => {
+  it('should report an async resolveUrlFn that fulfills', () => {
+    const value = 'https://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { repairAndResolveUrl } = composeUrlHooks({
+      resolveUrlFn: asyncResolveUrlFn,
+      onThrow: (_error, info) => reports.push(info),
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'resolveUrlFn', url: value }]
+
+    repairAndResolveUrl(value, baseUrl)
+
+    expect(reports).toEqual(expected)
+  })
+
+  it('should report an async repairUrlFn that rejects once', async () => {
     const value = 'https://example.com/feed.xml'
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
@@ -179,7 +193,7 @@ describe('composeUrlHooks', () => {
     expect(reports).toEqual(expected)
   })
 
-  it('should report the rejection of a thenable repairUrlFn answer', async () => {
+  it('should report a thenable repairUrlFn answer', async () => {
     const value = 'https://example.com/feed.xml'
     const reports: Array<UrlHookThrowInfo> = []
     const { repairAndResolveUrl } = composeUrlHooks({
@@ -213,18 +227,15 @@ describe('composeUrlHooks', () => {
     expect(resolved).toBe(expected)
   })
 
-  it('should keep a rejection from a rethrowing onThrow inside the helper', async () => {
+  it('should let a rethrowing onThrow reach the caller on a promise answer', () => {
     const value = 'https://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({
       repairUrlFn: rejectingRepairUrlFn,
       onThrow: rethrow,
     })
-    const expected = 'https://example.com/feed.xml'
+    const throwing = () => repairAndResolveUrl(value, baseUrl)
 
-    const resolved = repairAndResolveUrl(value, baseUrl)
-    await sleep(0)
-
-    expect(resolved).toBe(expected)
+    expect(throwing).toThrow('repairUrlFn returned a promise')
   })
 
   it('should drop the link repairUrlFn answers with an empty string', () => {

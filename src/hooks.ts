@@ -1,4 +1,6 @@
 import { isFunction, isObject } from './is.js'
+import { t } from './locales.js'
+import locales from './locales.json' with { type: 'json' }
 import type {
   CleanUrlFn,
   ComposedUrlHooks,
@@ -20,21 +22,8 @@ type CallUrlHookOptions<TAnswer> = {
   promisedAnswer: TAnswer // What it counts as answering when it returns a promise
 }
 
-const reportRejection = async (
-  answer: PromiseLike<unknown>,
-  hook: UrlHookName,
-  url: string,
-  onThrow: UrlHookThrowFn | undefined,
-): Promise<void> => {
-  try {
-    await answer
-  } catch (error) {
-    // A rejection settles after the caller has its url, so an onThrow that throws here has no
-    // caller to reach and would end the process as an unhandled rejection.
-    try {
-      onThrow?.(error, { hook, url })
-    } catch {}
-  }
+const ignoreSettlement = (answer: PromiseLike<unknown>): void => {
+  void Promise.resolve(answer).catch(() => {})
 }
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> => {
@@ -42,8 +31,9 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> => {
 }
 
 // The hooks are typed as sync. A promise is no url to a sync caller, so it gets the promised
-// answer, and its rejection is reported the same way as a throw. With no onThrow a sync throw
-// reaches the caller, for a package without onError, and a rejection is dropped.
+// answer, and onThrow learns at once why, since a promise that fulfills would otherwise lose the
+// url without a trace. Its settlement is ignored. With no onThrow a sync throw reaches the caller,
+// for a package without onError, and a promise is dropped.
 const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => {
   const { call, hook, url, onThrow } = options
 
@@ -51,7 +41,8 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
     const answer = call()
 
     if (isThenable(answer)) {
-      void reportRejection(answer, hook, url, onThrow)
+      ignoreSettlement(answer)
+      onThrow?.(new TypeError(t(locales.errors.urlHookReturnedPromise, { hook })), { hook, url })
 
       return options.promisedAnswer
     }
