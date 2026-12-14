@@ -84,6 +84,10 @@ export type ResolvedUrl = UrlStage<'resolved'>
 // The match hook's answer, a form only compared with another MatchedUrl, never written out.
 export type MatchedUrl = UrlStage<'matched'>
 
+// A url a package builds itself from literals and values it already checked, never one read
+// from input, so it needs none of the url hooks.
+export type BuiltUrl = UrlStage<'built'>
+
 // Repairs a raw url string before any parse, as `repairUrl` does.
 export type RepairUrlFn = (url: string, baseUrl?: string) => string
 

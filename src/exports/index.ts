@@ -82,6 +82,7 @@ export { trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type {
   AnyOf,
+  BuiltUrl,
   CleanUrlFn,
   ComposedUrlHooks,
   DeepOmit,
@@ -158,6 +159,7 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseBuiltUrl,
   parseMatchedUrl,
   parseResolvedUrl,
   parseUrl,
@@ -166,6 +168,7 @@ export {
   resolveUrl,
   stripUrlIgnorableChars,
   stripWww,
+  toBuiltUrl,
   toPercentEscape,
   toRawUrl,
   trimUrlValues,

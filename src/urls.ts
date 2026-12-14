@@ -4,6 +4,7 @@ import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf } from './matching.js'
 import { setKey } from './objects.js'
 import type {
+  BuiltUrl,
   HostPattern,
   MatchedUrl,
   NormalizeOptions,
@@ -69,6 +70,30 @@ export const parseResolvedUrl = (url: Nullish<ResolvedUrl>): URL | undefined => 
 // Parses the composed match hook's answer. A url resolveUrlFn rejected is matched as repaired and
 // may name no host, so a caller can pass a base. A blank answer names no url, not the base.
 export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL | undefined => {
+  if (!url) {
+    return
+  }
+
+  return parseUrl(url, baseUrl)
+}
+
+type ToBuiltUrl = {
+  (url: string): BuiltUrl
+  (url: Nullish<string>): BuiltUrl | undefined
+}
+
+// Marks a url a package built from literals and checked values, never one read from input.
+export const toBuiltUrl: ToBuiltUrl = ((url: Nullish<string>) => {
+  if (isNullish(url)) {
+    return
+  }
+
+  return url
+}) as ToBuiltUrl
+
+// Parses a url a package built itself, so a string read from input fails to compile. A blank url
+// names no url, not the base.
+export const parseBuiltUrl = (url: Nullish<BuiltUrl>, baseUrl?: string): URL | undefined => {
   if (!url) {
     return
   }

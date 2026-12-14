@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import type {
+  BuiltUrl,
   HostPattern,
   MatchedUrl,
   NormalizeOptions,
@@ -53,6 +54,7 @@ import {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseBuiltUrl,
   parseMatchedUrl,
   parseResolvedUrl,
   parseUrl,
@@ -61,6 +63,7 @@ import {
   resolveUrl,
   stripUrlIgnorableChars,
   stripWww,
+  toBuiltUrl,
   toPercentEscape,
   toRawUrl,
   trimUrlValues,
@@ -204,6 +207,108 @@ describe('toRawUrl', () => {
     const expected = 'https://example.com/feed.xml'
 
     expect<string | undefined>(definite).toBe(expected)
+  })
+})
+
+describe('toBuiltUrl', () => {
+  it('should mark a string as a built url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    const built: BuiltUrl = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect<BuiltUrl | undefined>(toBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should return undefined for null', () => {
+    const value = null
+    const expected = undefined
+
+    expect<BuiltUrl | undefined>(toBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should answer a possibly missing string with an optional built url', () => {
+    const values: Array<string> = ['https://www.youtube.com/embed/dQw4w9WgXcQ']
+    const built = toBuiltUrl(values.at(0))
+    // @ts-expect-error A missing string answers with no built url.
+    const definite: BuiltUrl = built
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string | undefined>(definite).toBe(expected)
+  })
+
+  it('should not answer with a resolved url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    // @ts-expect-error A built url never passed the url hooks.
+    const resolved: ResolvedUrl = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(resolved).toBe(expected)
+  })
+})
+
+describe('parseBuiltUrl', () => {
+  it('should parse a built url', () => {
+    const value = toBuiltUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should parse a relative built url against the base', () => {
+    const value = toBuiltUrl('/embed/dQw4w9WgXcQ')
+    const href = parseBuiltUrl(value, 'https://www.youtube.com')?.href
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect(href).toBe(expected)
+  })
+
+  it('should return undefined for a blank built url with a base', () => {
+    const value = toBuiltUrl('')
+    const expected = undefined
+
+    expect(parseBuiltUrl(value, 'https://www.youtube.com')).toBe(expected)
+  })
+
+  it('should return undefined for undefined', () => {
+    const value = undefined
+    const expected = undefined
+
+    expect(parseBuiltUrl(value)).toBe(expected)
+  })
+
+  it('should refuse a plain string', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    // @ts-expect-error A string read from input never parses as a built url.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a raw url', () => {
+    const value = toRawUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    // @ts-expect-error A raw url reaches the url hooks, not a built url parse.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ' as MatchedUrl
+    // @ts-expect-error A matched url is a compare key, not a built url.
+    const hostname = parseBuiltUrl(value)?.hostname
+    const expected = 'www.youtube.com'
+
+    expect(hostname).toBe(expected)
   })
 })
 
