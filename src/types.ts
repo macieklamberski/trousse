@@ -116,15 +116,6 @@ export type ComposedUrlHooks = {
 
 export type ComposeUrlHooks = (hooks: UrlHooks) => ComposedUrlHooks
 
-// One case every package's url reading must pass, run through its own entry with these hooks.
-export type UrlHookCase = {
-  name: string
-  hooks: UrlHooks
-  url: string
-  baseUrl?: string
-  expected: string | undefined
-}
-
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.
 // See: https://www.rfc-editor.org/rfc/rfc3987.

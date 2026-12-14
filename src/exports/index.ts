@@ -1,5 +1,4 @@
 export { trimArray } from '../arrays.js'
-export { urlHookCases } from '../cases.js'
 export {
   coerceArray,
   coerceBoolean,
@@ -36,6 +35,7 @@ export {
   webImageExtensions,
   webVideoExtensions,
 } from '../files.js'
+export { composeUrlHooks } from '../hooks.js'
 export {
   isBoolean,
   isFiniteNumber,
@@ -104,7 +104,6 @@ export type {
   ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
-  UrlHookCase,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
@@ -117,7 +116,6 @@ export {
   collapseSlashRuns,
   composeFragment,
   composeQuery,
-  composeUrlHooks,
   createUrlSpellings,
   createUrlVariants,
   decodeBase64,
