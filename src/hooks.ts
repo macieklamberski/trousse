@@ -12,6 +12,7 @@ import type {
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
+  UrlInput,
 } from './types/hooks.js'
 import type { Nullish } from './types.js'
 import { isHttpUrl, parseUrl, repairUrl, resolveUrl } from './urls.js'
@@ -168,8 +169,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 }
 
 type ToRawUrl = {
-  (url: string): RawUrl
-  (url: Nullish<string>): RawUrl | undefined
+  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'raw'>): RawUrl
+  <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'raw'>>): RawUrl | undefined
 }
 
 // Marks a string read from input as a raw url, so it reaches the composed url hooks first.

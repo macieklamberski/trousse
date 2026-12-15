@@ -599,6 +599,60 @@ describe('toRawUrl', () => {
 
     expect<string | undefined>(definite).toBe(expected)
   })
+
+  it('should refuse a repaired url, since a second repair decodes it again', () => {
+    const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
+    const { repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    // @ts-expect-error A repaired url is never marked raw again.
+    const raw = toRawUrl(repaired)
+    const expected = 'https://example.com/a?q=&lt;b'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never marked raw again.
+    const raw = toRawUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const { matchUrl } = composeUrlHooks()
+    const matched = matchUrl(value)
+    // @ts-expect-error A matched url is never marked raw again.
+    const raw = toRawUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a built url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    const built = toBuiltUrl(value)
+    // @ts-expect-error A built url needs none of the url hooks.
+    const raw = toRawUrl(built)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a possibly missing resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value)
+    // @ts-expect-error A resolved url is never marked raw again.
+    const raw = toRawUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string | undefined>(raw).toBe(expected)
+  })
 })
 
 describe('toBuiltUrl', () => {
