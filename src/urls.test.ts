@@ -3998,6 +3998,7 @@ describe('repairUrl', () => {
     'blog.html/rss',
     'v1.2/feed.xml',
     'clip-1280x720.mp4',
+    'notes.txt',
     '192.168.1.1/feed',
     'localhost:3000/feed',
     ',ccam.cc/feed',

@@ -71,6 +71,7 @@ export const documentExtensions = [
   'ppt',
   'pptx',
   'rtf',
+  'txt',
   'xls',
   'xlsx',
 ]
