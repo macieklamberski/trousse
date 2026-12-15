@@ -198,8 +198,8 @@ export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL
 }
 
 type ToBuiltUrl = {
-  (url: string): BuiltUrl
-  (url: Nullish<string>): BuiltUrl | undefined
+  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'built'>): BuiltUrl
+  <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'built'>>): BuiltUrl | undefined
 }
 
 // Marks a url a package built from literals and checked values, never one read from input.

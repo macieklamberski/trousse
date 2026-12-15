@@ -696,6 +696,58 @@ describe('toBuiltUrl', () => {
 
     expect<string>(resolved).toBe(expected)
   })
+
+  it('should refuse a raw url, since a url read from input needs the url hooks', () => {
+    const value = toRawUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    // @ts-expect-error A raw url is never marked built.
+    const built = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a repaired url', () => {
+    const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
+    const { repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    // @ts-expect-error A repaired url is never marked built.
+    const built = toBuiltUrl(repaired)
+    const expected = 'https://example.com/a?q=&lt;b'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never marked built.
+    const built = toBuiltUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const { matchUrl } = composeUrlHooks()
+    const matched = matchUrl(value)
+    // @ts-expect-error A matched url is never marked built.
+    const built = toBuiltUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a possibly missing raw url', () => {
+    const values: Array<string> = ['https://www.youtube.com/embed/dQw4w9WgXcQ']
+    const raw = toRawUrl(values.at(0))
+    // @ts-expect-error A raw url is never marked built.
+    const built = toBuiltUrl(raw)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string | undefined>(built).toBe(expected)
+  })
 })
 
 describe('parseBuiltUrl', () => {
