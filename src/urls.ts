@@ -1391,6 +1391,7 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
+  repairedUrl = fixMalformedQuery(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on

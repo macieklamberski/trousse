@@ -4192,6 +4192,49 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(value)
     })
   })
+
+  describe('glued queries', () => {
+    it('should open a query glued onto the path', () => {
+      const value = 'https://example.com/album/title&source=gmail&ust=1'
+      const expected = 'https://example.com/album/title?source=gmail&ust=1'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should open a query glued onto the path with an escaped ampersand', () => {
+      const value = 'https://example.com/album/title&amp;source=gmail'
+      const expected = 'https://example.com/album/title?source=gmail'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should open a query glued onto the path of a scheme-relative url with a base', () => {
+      const value = '//example.com/v/abc123&hl=en'
+      const base = 'https://example.org/'
+      const expected = '//example.com/v/abc123?hl=en'
+
+      expect(repairUrl(value, base)).toBe(expected)
+    })
+
+    it('should open the query at a bare word after a path ampersand', () => {
+      const value = 'https://example.com/v/abc123&feature'
+      const expected = 'https://example.com/v/abc123?feature'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should keep an ampersand inside a slug as written', () => {
+      const value = 'https://example.com/company/pack-&-cool-ltd'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand in a folder name before a file as written', () => {
+      const value = 'https://example.com/x/a&b/img.jpg'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+  })
 })
 
 describe('collapseSlashRuns', () => {
