@@ -1351,8 +1351,8 @@ const hostFileExtensions = [
 const dottedHostRegex = /[^.]\.[^.]/
 
 // Adds `https://` to a bare host, as `example.com/feed`, only when the host reads as one: a valid
-// hostname with a dot between two labels, not an IP address, and not ending in a file extension,
-// as `feed.xml` and `index.php/feed` do.
+// hostname with a dot between two labels, not an IP address, no userinfo, and not ending in a file
+// extension, as `feed.xml` and `index.php/feed` do.
 const addBareHostScheme = (url: string): string => {
   const trimmed = stripBareHostJunk(url)
   const withScheme = addMissingScheme(trimmed)
@@ -1361,9 +1361,15 @@ const addBareHostScheme = (url: string): string => {
     return url
   }
 
-  const hostname = parseUrl(withScheme)?.hostname
+  const parsed = parseUrl(withScheme)
 
-  if (!hostname || !dottedHostRegex.test(hostname) || !isHostname(hostname)) {
+  if (!parsed || parsed.username) {
+    return url
+  }
+
+  const hostname = parsed.hostname
+
+  if (!dottedHostRegex.test(hostname) || !isHostname(hostname)) {
     return url
   }
 

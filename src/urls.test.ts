@@ -3986,6 +3986,12 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should keep a bare host with userinfo as written with no base', () => {
+    const value = 'me@example.com'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   const noBaseNonHostValues = [
     'index.php/feed',
     'feed.xml',
