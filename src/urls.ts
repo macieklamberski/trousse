@@ -1350,11 +1350,11 @@ const hostFileExtensions = [
 
 const dottedHostRegex = /[^.]\.[^.]/
 
-// Adds `https://` to a value a person typed as a bare host, as `example.com/feed`, only when the
-// host reads as one: a valid hostname with a dot between two labels, not an IP address, and not
-// ending in a file extension, as `feed.xml` and `index.php/feed` do.
-export const addBareHostScheme = (url: string): string => {
-  const trimmed = stripBareHostJunk(stripBlankEdges(url))
+// Adds `https://` to a bare host, as `example.com/feed`, only when the host reads as one: a valid
+// hostname with a dot between two labels, not an IP address, and not ending in a file extension,
+// as `feed.xml` and `index.php/feed` do.
+const addBareHostScheme = (url: string): string => {
+  const trimmed = stripBareHostJunk(url)
   const withScheme = addMissingScheme(trimmed)
 
   if (withScheme === trimmed) {
@@ -1461,14 +1461,14 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = fixMalformedHost(repairedUrl)
 
-  // With no base, a browser reads `example.com/feed` as a path, the same as `feed.xml`, so only
-  // `//host` gets a scheme. A value a person typed goes through addBareHostScheme first.
+  // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value gets a
+  // scheme only when its host passes the checks in addBareHostScheme.
   if (!baseUrl) {
     if (repairedUrl.startsWith('//')) {
       return addMissingScheme(repairedUrl)
     }
 
-    return repairedUrl
+    return addBareHostScheme(repairedUrl)
   }
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
@@ -1788,7 +1788,7 @@ const emptyFragmentRegex = /#$/
 // trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
-  const repaired = repairUrl(addBareHostScheme(uri)).toLowerCase()
+  const repaired = repairUrl(uri).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,
