@@ -1,4 +1,18 @@
 import { decodeHTMLStrict } from 'entities'
+import {
+  archiveExtensions,
+  audioExtensions,
+  codeExtensions,
+  documentExtensions,
+  feedExtensions,
+  flashExtensions,
+  fontExtensions,
+  imageExtensions,
+  installerExtensions,
+  pageExtensions,
+  subtitleExtensions,
+  videoExtensions,
+} from './files.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -1312,6 +1326,60 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   return `${scheme}://${url}`
 }
 
+const stripBareHostJunk = (url: string): string => {
+  return url.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
+}
+
+// Extensions that are also top-level domains, such as `example.zip`, still end a host.
+const tldExtensions = ['mobi', 'mov', 'zip']
+
+const hostFileExtensions = [
+  ...archiveExtensions,
+  ...audioExtensions,
+  ...codeExtensions,
+  ...documentExtensions,
+  ...feedExtensions,
+  ...flashExtensions,
+  ...fontExtensions,
+  ...imageExtensions,
+  ...installerExtensions,
+  ...pageExtensions,
+  ...subtitleExtensions,
+  ...videoExtensions,
+].filter((extension) => !tldExtensions.includes(extension))
+
+const dottedHostRegex = /[^.]\.[^.]/
+
+// Adds `https://` to a value a person typed as a bare host, as `example.com/feed`, only when the
+// host reads as one: a valid hostname with a dot between two labels, not an IP address, and not
+// ending in a file extension, as `feed.xml` and `index.php/feed` do.
+export const addBareHostScheme = (url: string): string => {
+  const trimmed = stripBareHostJunk(stripBlankEdges(url))
+  const withScheme = addMissingScheme(trimmed)
+
+  if (withScheme === trimmed) {
+    return url
+  }
+
+  const hostname = parseUrl(withScheme)?.hostname
+
+  if (!hostname || !dottedHostRegex.test(hostname) || !isHostname(hostname)) {
+    return url
+  }
+
+  if (isIpAddress(hostname)) {
+    return url
+  }
+
+  const lastLabel = hostname.slice(hostname.lastIndexOf('.') + 1)
+
+  if (hostFileExtensions.includes(lastLabel)) {
+    return url
+  }
+
+  return withScheme
+}
+
 // Swaps an existing http or https scheme on a URL. Scheme-relative URLs (`//host`) and other
 // schemes (`mailto:`, `data:`, `ftp://`) are left unchanged, and so is any later `http://` inside
 // the path or query.
@@ -1393,14 +1461,22 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = fixMalformedHost(repairedUrl)
 
+  // With no base, a browser reads `example.com/feed` as a path, the same as `feed.xml`, so only
+  // `//host` gets a scheme. A value a person typed goes through addBareHostScheme first.
+  if (!baseUrl) {
+    if (repairedUrl.startsWith('//')) {
+      return addMissingScheme(repairedUrl)
+    }
+
+    return repairedUrl
+  }
+
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
   // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
-  const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
+  const resolved = parseUrl(repairedUrl, baseUrl)
 
-  if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
-    repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
-
-    return addMissingScheme(repairedUrl)
+  if (resolved && !isHttpUrl(resolved)) {
+    return addMissingScheme(stripBareHostJunk(repairedUrl))
   }
 
   return repairedUrl
@@ -1712,7 +1788,7 @@ const emptyFragmentRegex = /#$/
 // trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
-  const repaired = repairUrl(uri).toLowerCase()
+  const repaired = repairUrl(addBareHostScheme(uri)).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,

@@ -127,6 +127,7 @@ export type {
   WeightedMimeType,
 } from '../types.js'
 export {
+  addBareHostScheme,
   addMissingScheme,
   collapseSlashRuns,
   composeFragment,

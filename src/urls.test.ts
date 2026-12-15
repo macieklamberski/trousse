@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
 import {
+  addBareHostScheme,
   addMissingScheme,
   collapseSlashRuns,
   composeFragment,
@@ -3501,6 +3502,89 @@ describe('addMissingScheme', () => {
   })
 })
 
+describe('addBareHostScheme', () => {
+  const nonHostValues = [
+    'index.php/feed',
+    'feed.xml',
+    'blog.html/rss',
+    'v1.2/feed.xml',
+    'clip-1280x720.mp4',
+    '192.168.1.1/feed',
+    'localhost:3000/feed',
+    ',ccam.cc/feed',
+    '/feed',
+    'com.example.app:/callback',
+  ]
+
+  it('should add https to a bare host with a path', () => {
+    const value = 'example.com/feed'
+    const expected = 'https://example.com/feed'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should add https to a bare www host', () => {
+    const value = 'www.example.com'
+    const expected = 'https://www.example.com'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  const bareHostCases = [
+    ['example.photography/feed', 'https://example.photography/feed'],
+    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
+  ]
+
+  it.each(bareHostCases)('should add https to the bare host %s', (value, expected) => {
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should add https to a bare host with a port', () => {
+    const value = 'example.com:8080/feed'
+    const expected = 'https://example.com:8080/feed'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should add https to a host whose top-level domain is also a file extension', () => {
+    const value = 'example.zip/feed'
+    const expected = 'https://example.zip/feed'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should add https to a bare host with blank edges', () => {
+    const value = ' example.com/feed\n'
+    const expected = 'https://example.com/feed'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space opening a bare host', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should drop the empty port of a bare www host', () => {
+    const value = 'www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(addBareHostScheme(value)).toBe(expected)
+  })
+
+  it('should keep a url with a scheme', () => {
+    const value = 'http://example.com/feed'
+
+    expect(addBareHostScheme(value)).toBe(value)
+  })
+
+  it.each(nonHostValues)('should keep %s as written', (value) => {
+    expect(addBareHostScheme(value)).toBe(value)
+  })
+})
+
 describe('upgradeScheme', () => {
   describe('default (upgrade to https)', () => {
     const upgradeCases: Array<[string, string]> = [
@@ -3946,9 +4030,31 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
-  it('should drop an encoded space opening a bare host', () => {
-    const value = '%20www.example.com/ep.mp3'
-    const expected = 'https://www.example.com/ep.mp3'
+  const noBaseRelativePaths = [
+    'index.php/feed',
+    'feed.xml',
+    'blog.html/rss',
+    'v1.2/feed.xml',
+    'notes.txt',
+    'clip-1280x720.mp4',
+    'example.com/feed',
+    'www.example.com/feed',
+  ]
+
+  it.each(noBaseRelativePaths)('should keep %s as written with no base', (value) => {
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should add a scheme to a protocol-relative url with no base', () => {
+    const value = '//example.com/feed'
+    const expected = 'https://example.com/feed'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should repair a scheme missing its colon with no base', () => {
+    const value = 'http//example.com/feed'
+    const expected = 'http://example.com/feed'
 
     expect(repairUrl(value)).toBe(expected)
   })
@@ -3964,13 +4070,6 @@ describe('repairUrl', () => {
   it('should keep an encoded space opening a path', () => {
     const value = '%20/ep.mp3'
     const expected = '%20/ep.mp3'
-
-    expect(repairUrl(value)).toBe(expected)
-  })
-
-  it('should drop the empty port of a bare www host', () => {
-    const value = 'www.example.com:/ep.mp3'
-    const expected = 'https://www.example.com/ep.mp3'
 
     expect(repairUrl(value)).toBe(expected)
   })
@@ -3992,7 +4091,7 @@ describe('repairUrl', () => {
   const blankEdgeCases = [
     [' htp://example.com/feed ', 'http://example.com/feed'],
     [' feed://example.com/feed ', 'https://example.com/feed'],
-    [' example.com/feed ', 'https://example.com/feed'],
+    [' //example.com/feed ', 'https://example.com/feed'],
     ['\thttp:example.com/feed ', 'http://example.com/feed'],
     ['\u0085https://example.org/feed\u0085', 'https://example.org/feed'],
   ]
@@ -4115,18 +4214,6 @@ describe('repairUrl', () => {
     const expected = '//example.com/feed'
 
     expect(repairUrl(value, base)).toBe(expected)
-  })
-
-  const missingSchemeCases = [
-    ['//example.com/feed.xml', 'https://example.com/feed.xml'],
-    ['example.com/feed.xml', 'https://example.com/feed.xml'],
-    ['example.photography/feed', 'https://example.photography/feed'],
-    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
-    ['localhost:3000/feed.xml', 'https://localhost:3000/feed.xml'],
-  ]
-
-  it.each(missingSchemeCases)('should add a missing scheme (%s)', (value, expected) => {
-    expect(repairUrl(value)).toBe(expected)
   })
 
   it('should add a missing scheme to a host with a port when a base is given', () => {
