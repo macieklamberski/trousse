@@ -14,7 +14,7 @@ import type {
   UrlHookThrowFn,
 } from './types/hooks.js'
 import type { Nullish } from './types.js'
-import { isHttpUrl, parseUrl, repairUrl, resolveUrl } from './urls.js'
+import { isHttpUrl, parseUrl, repairUrl, resolveUrl, stripUrlIgnorableChars } from './urls.js'
 
 type CallUrlHookOptions<TAnswer> = {
   call: () => TAnswer
@@ -32,24 +32,10 @@ type CallUrlHookOptions<TAnswer> = {
 // without onError.
 const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => {
   const { call, hook, url, onThrow } = options
+  let answer: TAnswer
 
   try {
-    const answer = call()
-
-    if (isThenable(answer)) {
-      ignoreSettlement(answer)
-      const error = new TypeError(t(locales.errors.urlHookReturnedPromise, { hook }))
-
-      if (!onThrow) {
-        throw error
-      }
-
-      onThrow(error, { hook, url })
-
-      return options.promisedAnswer
-    }
-
-    return answer
+    answer = call()
   } catch (error) {
     if (!onThrow) {
       throw error
@@ -59,6 +45,28 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 
     return options.thrownAnswer
   }
+
+  if (isThenable(answer)) {
+    ignoreSettlement(answer)
+    const error = new TypeError(t(locales.errors.urlHookReturnedPromise, { hook }))
+
+    if (!onThrow) {
+      throw error
+    }
+
+    onThrow(error, { hook, url })
+
+    return options.promisedAnswer
+  }
+
+  return answer
+}
+
+// A browser strips C0 controls and spaces from the edges of a url, so one made only of them, or
+// only of blank characters, names no url, and a resolver joining it to the base answers with the
+// page itself.
+const isBlankUrl = (url: string): boolean => {
+  return !isNonEmptyString(url) || !stripUrlIgnorableChars(url)
 }
 
 const keepHttpUrl = (url: string | undefined): ResolvedUrl | undefined => {
@@ -97,6 +105,10 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   }
 
   const resolve: ComposedUrlHooks['resolveUrl'] = (url, baseUrl) => {
+    if (isBlankUrl(url)) {
+      return
+    }
+
     const answer = callUrlHook({
       call: () => resolveUrlFn(url, baseUrl),
       hook: 'resolveUrlFn',
@@ -109,16 +121,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     return keepHttpUrl(answer)
   }
 
-  // A blank repair drops the url before any resolve hook sees it, since a resolver that joins it
-  // to the base would answer with the page itself.
   const repairAndResolveUrl: ComposedUrlHooks['repairAndResolveUrl'] = (url, baseUrl) => {
-    const repaired = repair<string>(url, baseUrl)
-
-    if (!isNonEmptyString(repaired)) {
-      return
-    }
-
-    return resolve(repaired, baseUrl)
+    return resolve(repair<string>(url, baseUrl), baseUrl)
   }
 
   const matchUrl: ComposedUrlHooks['matchUrl'] = (url) => {
