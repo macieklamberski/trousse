@@ -834,9 +834,6 @@ const relativeLeadChars = ['/', '.', '?', '#']
 const localhostRegex = /^localhost(?:[:/?#]|$)/i
 const portRegex = /^\d+(?:[/?#]|$)/
 
-// A bare host opening with an encoded space, as in `%20www.example.com/ep.mp3`.
-const leadingEncodedBlankRegex = /^(?:%20|%c2%a0)+(?=[a-z\d-]+(?:\.[a-z\d-]+)+(?:[:/?#]|$))/i
-
 // A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
@@ -1407,14 +1404,22 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = fixMalformedHost(repairedUrl)
 
+  // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
+  // written: the caller resolves it against a base or adds the scheme to typed input itself.
+  if (!baseUrl) {
+    if (repairedUrl.startsWith('//')) {
+      return addMissingScheme(repairedUrl)
+    }
+
+    return repairedUrl
+  }
+
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
   // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
-  const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
+  const resolved = parseUrl(repairedUrl, baseUrl)
 
-  if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
-    repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
-
-    return addMissingScheme(repairedUrl)
+  if (resolved && !isHttpUrl(resolved)) {
+    return addMissingScheme(repairedUrl.replace(wwwEmptyPortRegex, '$1'))
   }
 
   return repairedUrl
@@ -1726,7 +1731,8 @@ const emptyFragmentRegex = /#$/
 // trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
-  const repaired = repairUrl(uri).toLowerCase()
+  // repairUrl adds no scheme to `localhost/ns`, and normalizeUrl only folds a url it can parse.
+  const repaired = addMissingScheme(repairUrl(uri)).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,

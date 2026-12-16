@@ -3946,9 +3946,70 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
-  it('should drop an encoded space opening a bare host', () => {
-    const value = '%20www.example.com/ep.mp3'
+  const noBaseBareValues = [
+    'example.com/feed',
+    'www.example.com/feed',
+    'example.com:8080/feed',
+    'feed.xml',
+    'index.php/feed',
+  ]
+
+  it.each(noBaseBareValues)('should keep %s as written with no base', (value) => {
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should drop the empty port of a bare www host', () => {
+    const value = 'www.example.com:/ep.mp3'
+    const base = 'https://example.org/'
     const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should keep a bare host with only a password as written with no base', () => {
+    const value = ':secret@example.com/feed'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a file name before a sentence period as written with no base', () => {
+    const value = 'feed.xml.'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a bare host with userinfo as written with no base', () => {
+    const value = 'me@example.com'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  const noBaseNonHostValues = [
+    'index.php/feed',
+    'feed.xml',
+    'blog.html/rss',
+    'v1.2/feed.xml',
+    'clip-1280x720.mp4',
+    'notes.txt',
+    '192.168.1.1/feed',
+    'localhost:3000/feed',
+    ',ccam.cc/feed',
+  ]
+
+  it.each(noBaseNonHostValues)('should keep %s as written with no base', (value) => {
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should add a scheme to a protocol-relative url with no base', () => {
+    const value = '//example.com/feed'
+    const expected = 'https://example.com/feed'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should repair a scheme missing its colon with no base', () => {
+    const value = 'http//example.com/feed'
+    const expected = 'http://example.com/feed'
 
     expect(repairUrl(value)).toBe(expected)
   })
@@ -3964,13 +4025,6 @@ describe('repairUrl', () => {
   it('should keep an encoded space opening a path', () => {
     const value = '%20/ep.mp3'
     const expected = '%20/ep.mp3'
-
-    expect(repairUrl(value)).toBe(expected)
-  })
-
-  it('should drop the empty port of a bare www host', () => {
-    const value = 'www.example.com:/ep.mp3'
-    const expected = 'https://www.example.com/ep.mp3'
 
     expect(repairUrl(value)).toBe(expected)
   })
@@ -3992,7 +4046,7 @@ describe('repairUrl', () => {
   const blankEdgeCases = [
     [' htp://example.com/feed ', 'http://example.com/feed'],
     [' feed://example.com/feed ', 'https://example.com/feed'],
-    [' example.com/feed ', 'https://example.com/feed'],
+    [' //example.com/feed ', 'https://example.com/feed'],
     ['\thttp:example.com/feed ', 'http://example.com/feed'],
     ['\u0085https://example.org/feed\u0085', 'https://example.org/feed'],
   ]
@@ -4115,18 +4169,6 @@ describe('repairUrl', () => {
     const expected = '//example.com/feed'
 
     expect(repairUrl(value, base)).toBe(expected)
-  })
-
-  const missingSchemeCases = [
-    ['//example.com/feed.xml', 'https://example.com/feed.xml'],
-    ['example.com/feed.xml', 'https://example.com/feed.xml'],
-    ['example.photography/feed', 'https://example.photography/feed'],
-    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
-    ['localhost:3000/feed.xml', 'https://localhost:3000/feed.xml'],
-  ]
-
-  it.each(missingSchemeCases)('should add a missing scheme (%s)', (value, expected) => {
-    expect(repairUrl(value)).toBe(expected)
   })
 
   it('should add a missing scheme to a host with a port when a base is given', () => {
@@ -5540,6 +5582,13 @@ describe('normalizeUrl', () => {
 })
 
 describe('foldUri', () => {
+  it('should fold a schemeless localhost uri like its http form', () => {
+    const value = 'localhost/ns/'
+    const expected = 'localhost/ns'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
   it('should fold the scheme and a leading www', () => {
     const value = 'http://www.w3.org/2005/Atom'
     const expected = 'w3.org/2005/atom'
