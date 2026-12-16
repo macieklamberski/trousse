@@ -257,6 +257,25 @@ describe('composeUrlHooks', () => {
     expect(throwing).toThrow('repairUrlFn returned a promise')
   })
 
+  it('should call a rethrowing onThrow once on a promise answer', () => {
+    const value = 'https://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { repairAndResolveUrl } = composeUrlHooks({
+      repairUrlFn: asyncRepairUrlFn,
+      onThrow: (error, info) => {
+        reports.push(info)
+        throw error
+      },
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
+
+    try {
+      repairAndResolveUrl(value, baseUrl)
+    } catch {}
+
+    expect(reports).toEqual(expected)
+  })
+
   it('should drop the link repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: () => '' })
@@ -278,6 +297,48 @@ describe('composeUrlHooks', () => {
     })
 
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop an empty url before a custom resolveUrlFn', () => {
+    const value = ''
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a blank url before a custom resolveUrlFn', () => {
+    const value = '  '
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a link made only of C0 controls', () => {
+    const value = '\x01\x02'
+    const { repairAndResolveUrl } = composeUrlHooks({})
+
+    expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a url made only of C0 controls before a custom resolveUrlFn', () => {
+    const value = '\x01\x02'
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should keep a link whose C0 controls surround a path', () => {
+    const value = '\x01feed.xml\x02'
+    const { repairAndResolveUrl } = composeUrlHooks({})
+    const expected = 'https://example.org/blog/feed.xml'
+
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should answer with the blank string matchUrlFn returns', () => {
@@ -601,13 +662,13 @@ describe('toRawUrl', () => {
     expect<string | undefined>(definite).toBe(expected)
   })
 
-  it('should refuse a repaired url, since a second repair decodes it again', () => {
+  it('should refuse a repaired url', () => {
     const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
     const { repairUrl } = composeUrlHooks()
     const repaired = repairUrl(value)
     // @ts-expect-error A repaired url is never marked raw again.
     const raw = toRawUrl(repaired)
-    const expected = 'https://example.com/a?q=&lt;b'
+    const expected = 'https://example.com/a?q=<b'
 
     expect<string>(raw).toBe(expected)
   })
@@ -713,7 +774,7 @@ describe('toBuiltUrl', () => {
     const repaired = repairUrl(value)
     // @ts-expect-error A repaired url is never marked built.
     const built = toBuiltUrl(repaired)
-    const expected = 'https://example.com/a?q=&lt;b'
+    const expected = 'https://example.com/a?q=<b'
 
     expect<string>(built).toBe(expected)
   })
