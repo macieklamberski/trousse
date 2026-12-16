@@ -1,5 +1,5 @@
-import { isFunction, isPresent } from './is.js'
-import type { AnyOf, TrimOptions, TrimPredicate } from './types.js'
+import { isPresent } from './is.js'
+import type { AnyOf, TrimOptions } from './types.js'
 import { createTrimPredicate } from './utils/trim.js'
 
 // Writes the key as an own property. Assigning to `__proto__` sets the prototype instead, which
@@ -55,24 +55,20 @@ export const omit = <T extends object, K extends keyof T>(
   return result as Omit<T, K>
 }
 
-type TrimObject = {
-  <T extends Record<string, unknown>>(object: T, options?: TrimOptions): AnyOf<T> | undefined
-  /** @deprecated Pass `{ keep }` instead. Removed in 5.0.0. */
-  <T extends Record<string, unknown>>(object: T, keep: TrimPredicate): AnyOf<T> | undefined
-}
+type TrimObject = <T extends Record<string, unknown>>(
+  object: T,
+  options?: TrimOptions,
+) => AnyOf<T> | undefined
 
 // Drops the null and undefined fields, and those whose value fails the keep predicate.
 // Returns undefined when nothing survives, and the input object itself when everything does, so
 // the fully-present case allocates nothing.
 export const trimObject: TrimObject = <T extends Record<string, unknown>>(
   object: T,
-  options: TrimOptions | TrimPredicate = {},
+  options: TrimOptions = {},
 ): AnyOf<T> | undefined => {
-  const trimOptions = isFunction(options) ? { keep: options } : options
-
   // With the default options the predicate is isPresent alone, which saves a closure per call.
-  const keep =
-    trimOptions.keep || trimOptions.blank ? createTrimPredicate(trimOptions, isPresent) : isPresent
+  const keep = options.keep || options.blank ? createTrimPredicate(options, isPresent) : isPresent
 
   let hasKept = false
   let hasDropped = false
