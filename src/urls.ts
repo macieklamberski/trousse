@@ -1119,7 +1119,8 @@ export const fixMalformedQuery = (url: string): string => {
   return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
 }
 
-const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)(?:0*38|[xX]0*26);|&(?:amp;)+/g
+// Escaping a reference only adds `amp;` after its `&`, so a run collapses at once however deep.
+const escapedAmpersandRegex = /&(?:amp;|AMP;|#0*38;|#[xX]0*26;|%23(?:0*38|[xX]0*26);)+/g
 
 // A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
 // reads as `amp;{name}`. Some publishers write `&#038;`, `&#38;` or `&#x26;` for `&`, and one
@@ -1348,10 +1349,6 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-// A page can escape its markup several times over, and no real url holds a character reference, so
-// one left after a decode is still an escape. The cap bounds a value built to escape itself deeply.
-const maxEntityDecodes = 4
-
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
 // repaired url is safe to write out. Repairing a repaired url gives it back unchanged.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
@@ -1360,22 +1357,18 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
   let repairedUrl = stripBlankEdges(url)
 
-  // Strict decoding only expands entities with a trailing semicolon, so a query parameter whose
-  // name matches an entity, as in `?id=1&copy=2`, is not turned into `?id=1©=2`.
-  for (let pass = 0; pass < maxEntityDecodes && repairedUrl.includes('&'); pass++) {
-    const decodedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
-
-    if (decodedUrl === repairedUrl) {
-      break
-    }
-
-    repairedUrl = decodedUrl
-  }
-
+  // A JavaScript escape can spell `&`, so it is read before the references are.
   if (escapedSchemeRegex.test(repairedUrl)) {
     repairedUrl = repairedUrl
       .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
       .replace(escapedPunctuationRegex, '$1')
+  }
+
+  // A page can escape its markup several times over, and no real url holds a character reference.
+  // Strict decoding only expands one with a trailing semicolon, so `?id=1&copy=2` stays as it is.
+  // A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
+  if (repairedUrl.includes('&')) {
+    repairedUrl = stripBlankEdges(decodeHTMLStrict(fixEscapedAmpersands(repairedUrl)))
   }
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)

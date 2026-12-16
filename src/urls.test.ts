@@ -4171,13 +4171,22 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(expected)
     })
 
-    it('should stop decoding an ampersand escaped far deeper than any page escapes it', () => {
+    it('should decode an ampersand escaped far deeper than any page escapes it', () => {
       const value = `https://example.com/a&${'#38;'.repeat(400_000)}lt;b`
-      const expected = 1_599_994
+      const expected = 'https://example.com/a<b'
 
-      const repairedUrl = repairUrl(value)
+      expect(repairUrl(value)).toBe(expected)
+    })
 
-      expect(repairedUrl.length).toBe(expected)
+    const fixedPointCases = [
+      ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
+      ['&amp;#32;https://example.com/a', 'https://example.com/a'],
+      ['https://example.com/a?q=&AMP;AMP;lt;b', 'https://example.com/a?q=<b'],
+      [String.raw`https:\/\/example.com\/a?b=1\u0026lt;c`, 'https://example.com/a?b=1<c'],
+    ]
+
+    it.each(fixedPointCases)('should repair %s in one pass', (value, expected) => {
+      expect(repairUrl(value)).toBe(expected)
     })
   })
 
