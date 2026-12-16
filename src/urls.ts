@@ -1348,16 +1348,11 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-// No page escapes its markup ten times over, and a decoded reference can spell a new one with
-// the text beside it, as `&l&#116;;` spells `&lt;`.
-const maxDecodePasses = 10
-
-// No real url holds a character reference. Strict decoding only expands one with a trailing
-// semicolon, so `?id=1&copy=2` stays as it is.
+// No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
 const decodeReferences = (url: string): string => {
   let decodedUrl = url
 
-  for (let pass = 0; pass < maxDecodePasses; pass++) {
+  for (let pass = 0; pass < 10 && decodedUrl.includes('&'); pass++) {
     const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
 
     if (nextUrl === decodedUrl) {
@@ -1367,33 +1362,25 @@ const decodeReferences = (url: string): string => {
     decodedUrl = nextUrl
   }
 
-  // A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
   return stripBlankEdges(decodedUrl)
 }
 
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. A reference escaped up to ten times decodes in one repair.
-// It checks no scheme, so `javascript:` passes through: resolving the url drops it.
+// repaired url is safe to write out. It checks no scheme: resolving the url drops `javascript:`.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
   let repairedUrl = stripBlankEdges(url)
 
-  if (repairedUrl.includes('&')) {
-    repairedUrl = decodeReferences(repairedUrl)
-  }
+  repairedUrl = decodeReferences(repairedUrl)
 
-  // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`, so
-  // the references are read on both sides of it.
+  // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {
     repairedUrl = repairedUrl
       .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
       .replace(escapedPunctuationRegex, '$1')
-
-    if (repairedUrl.includes('&')) {
-      repairedUrl = decodeReferences(repairedUrl)
-    }
+    repairedUrl = decodeReferences(repairedUrl)
   }
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
