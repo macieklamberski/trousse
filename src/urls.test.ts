@@ -4256,15 +4256,44 @@ describe('repairUrl', () => {
       expect(repairUrl(value, base)).toBe(expected)
     })
 
-    it('should open the query at a bare word after a path ampersand', () => {
-      const value = 'https://example.com/v/abc123&feature'
-      const expected = 'https://example.com/v/abc123?feature'
-
-      expect(repairUrl(value)).toBe(expected)
-    })
-
     it('should keep an ampersand inside a slug as written', () => {
       const value = 'https://example.com/company/pack-&-cool-ltd'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep a long path with an ampersand before no pair as written', () => {
+      const value = `https://example.com/${'a'.repeat(200_000)}&${'b'.repeat(200_000)}`
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand before a bare word as written', () => {
+      const value = 'https://example.com/v/abc123&feature'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand between words of a title as written', () => {
+      const value = 'https://example.com/wiki/Procter_&_Gamble'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep a question mark inside a query value as written', () => {
+      const value = 'https://example.com/login?next=/account?tab=2'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep a slash closing a query value as written', () => {
+      const value = 'https://example.com/feed?format=rss/'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep a fragment route as written', () => {
+      const value = 'https://example.com/a?x=1#/route?y=2?z'
 
       expect(repairUrl(value)).toBe(value)
     })

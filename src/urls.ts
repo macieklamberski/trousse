@@ -1348,6 +1348,10 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+// A query glued onto the path, as in `/album/title&source=gmail`, opens at the first `&` before a
+// `name=value` pair when the url has no `?`. A tail with no `=`, as in `/Procter_&_Gamble`, is path.
+const gluedQueryRegex = /^((?:https?:)?\/\/[^/?#]*\/[^?#&]*)&(?=[A-Za-z_][\w.-]*=[^?#]*(?:#|$))/i
+
 // No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
 const decodeReferences = (url: string): string => {
   let decodedUrl = url
@@ -1405,7 +1409,7 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
-  repairedUrl = fixMalformedQuery(repairedUrl)
+  repairedUrl = repairedUrl.replace(gluedQueryRegex, '$1?')
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
