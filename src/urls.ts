@@ -1348,62 +1348,31 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-// An `&` whose `#` was percent-encoded after the escape, as `&%23038;`.
-const percentEncodedAmpersandRegex = /^&%23(?:0*38|[xX]0*26);$/
+// No page escapes its markup ten times over, and a decoded reference can spell a new one with
+// the text beside it, as `&l&#116;;` spells `&lt;`.
+const maxDecodePasses = 10
 
-// Strict decoding only expands a reference with a trailing semicolon, so `?id=1&copy=2` stays.
-const decodeReference = (reference: string): string => {
-  if (percentEncodedAmpersandRegex.test(reference)) {
-    return '&'
-  }
-
-  return decodeHTMLStrict(reference)
-}
-
-// A page can escape its markup several times over, and no real url holds a character reference.
-// A decoded character can complete a reference with the text beside it, as `&l&#116;;` spells
-// `&lt;`, so every decoded run goes back on the input and is read again.
+// No real url holds a character reference. Strict decoding only expands one with a trailing
+// semicolon, so `?id=1&copy=2` stays as it is.
 const decodeReferences = (url: string): string => {
-  const pending = Array.from(url).reverse()
-  const decoded: Array<string> = []
-  // Where each `&` that can still start a reference sits in the decoded text.
-  const referenceStarts: Array<number> = []
+  let decodedUrl = url
 
-  while (pending.length > 0) {
-    const character = pending.pop() as string
-    decoded.push(character)
+  for (let pass = 0; pass < maxDecodePasses; pass++) {
+    const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
 
-    if (character === '&') {
-      referenceStarts.push(decoded.length - 1)
-      continue
+    if (nextUrl === decodedUrl) {
+      break
     }
 
-    const referenceStart = referenceStarts.at(-1)
-
-    if (character !== ';' || referenceStart === undefined) {
-      continue
-    }
-
-    const reference = decoded.slice(referenceStart).join('')
-    const expanded = decodeReference(reference)
-
-    // A reference holds no `&` and ends at its first `;`, so no `&` before this one starts one.
-    if (expanded === reference) {
-      referenceStarts.length = 0
-      continue
-    }
-
-    referenceStarts.pop()
-    decoded.length = referenceStart
-    pending.push(...Array.from(expanded).reverse())
+    decodedUrl = nextUrl
   }
 
   // A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
-  return stripBlankEdges(decoded.join(''))
+  return stripBlankEdges(decodedUrl)
 }
 
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. A reference escaped at any depth decodes in one repair.
+// repaired url is safe to write out. A reference escaped up to ten times decodes in one repair.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps

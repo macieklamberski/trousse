@@ -4171,20 +4171,6 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(expected)
     })
 
-    it('should decode an ampersand escaped far deeper than any page escapes it', () => {
-      const value = `https://example.com/a&${'#38;'.repeat(400_000)}lt;b`
-      const expected = 'https://example.com/a<b'
-
-      expect(repairUrl(value)).toBe(expected)
-    })
-
-    it('should decode a reference its own decoded text completes, nested far deeper than any page nests it', () => {
-      const value = `https://example.com/a?b=${'&'.repeat(200_000)}#35;${'35;'.repeat(199_998)}38;lt;c`
-      const expected = 'https://example.com/a?b=<c'
-
-      expect(repairUrl(value)).toBe(expected)
-    })
-
     const fixedPointCases = [
       ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
       ['&amp;#32;https://example.com/a', 'https://example.com/a'],
