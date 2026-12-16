@@ -4188,6 +4188,25 @@ describe('repairUrl', () => {
     it.each(fixedPointCases)('should repair %s in one pass', (value, expected) => {
       expect(repairUrl(value)).toBe(expected)
     })
+
+    const repairedUrls = [
+      'https://example.com/s?q=a',
+      'https://example.com/a?q=<b',
+      'https://example.com/a?b=1<c',
+      "https://example.com/wiki/Don't_Be_Late",
+      'https://example.com/feed?a=1&b=2',
+    ]
+
+    it.each(repairedUrls)('should give back %s as it is on a second repair', (value) => {
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should unescape a url escaped for a JavaScript string whose backslashes are references', () => {
+      const value = 'https:&#92;/&#92;/example.com&#92;/a'
+      const expected = 'https://example.com/a'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
   })
 
   describe('hostname labels spelled like schemes', () => {

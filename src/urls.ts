@@ -1349,26 +1349,35 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+// A page can escape its markup several times over, and no real url holds a character reference.
+// Strict decoding only expands one with a trailing semicolon, so `?id=1&copy=2` stays as it is.
+// A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
+const decodeReferences = (url: string): string => {
+  return stripBlankEdges(decodeHTMLStrict(fixEscapedAmpersands(url)))
+}
+
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. Repairing a repaired url gives it back unchanged.
+// repaired url is safe to write out. A reference escaped at any depth decodes in one repair.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
   let repairedUrl = stripBlankEdges(url)
 
-  // A JavaScript escape can spell `&`, so it is read before the references are.
+  if (repairedUrl.includes('&')) {
+    repairedUrl = decodeReferences(repairedUrl)
+  }
+
+  // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`, so
+  // the references are read on both sides of it.
   if (escapedSchemeRegex.test(repairedUrl)) {
     repairedUrl = repairedUrl
       .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
       .replace(escapedPunctuationRegex, '$1')
-  }
 
-  // A page can escape its markup several times over, and no real url holds a character reference.
-  // Strict decoding only expands one with a trailing semicolon, so `?id=1&copy=2` stays as it is.
-  // A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
-  if (repairedUrl.includes('&')) {
-    repairedUrl = stripBlankEdges(decodeHTMLStrict(fixEscapedAmpersands(repairedUrl)))
+    if (repairedUrl.includes('&')) {
+      repairedUrl = decodeReferences(repairedUrl)
+    }
   }
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
