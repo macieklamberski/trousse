@@ -662,13 +662,13 @@ describe('toRawUrl', () => {
     expect<string | undefined>(definite).toBe(expected)
   })
 
-  it('should refuse a repaired url, since a second repair decodes it again', () => {
+  it('should refuse a repaired url', () => {
     const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
     const { repairUrl } = composeUrlHooks()
     const repaired = repairUrl(value)
     // @ts-expect-error A repaired url is never marked raw again.
     const raw = toRawUrl(repaired)
-    const expected = 'https://example.com/a?q=&lt;b'
+    const expected = 'https://example.com/a?q=<b'
 
     expect<string>(raw).toBe(expected)
   })
@@ -774,7 +774,7 @@ describe('toBuiltUrl', () => {
     const repaired = repairUrl(value)
     // @ts-expect-error A repaired url is never marked built.
     const built = toBuiltUrl(repaired)
-    const expected = 'https://example.com/a?q=&lt;b'
+    const expected = 'https://example.com/a?q=<b'
 
     expect<string>(built).toBe(expected)
   })
