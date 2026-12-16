@@ -1348,13 +1348,14 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-const httpAuthorityRegex = /^(?:https?:)?\/\/[^/?#]*/i
-const gluedPairRegex = /^[A-Za-z_][\w.-]*=[^/]*$/
+const httpAuthorityRegex = /^(?:https?:)?\/\/[^/?#\\]*/i
+const gluedPairRegex = /^[A-Za-z_][\w.-]*=[^/\\]*$/
 const nestedSchemeRegex = /:|%3A/i
+const nestedHostRegex = /(?:^|\/)[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}(?:\/|$)/
 
 // A query glued onto the path, as in `/album/title&source=gmail`, opens at the path's first `&`
-// when its own segment holds no `=` and a `name=value` tail with no `/` follows. A url with a `?`
-// or with a url nested in its path stays as written.
+// when its own segment holds no `=` and a `name=value` tail with no `/` or `\` follows. A url with
+// a `?` or with a url nested in its path, even one written without a scheme, stays as written.
 const openGluedQuery = (url: string): string => {
   const authority = httpAuthorityRegex.exec(url)?.[0]
 
@@ -1367,6 +1368,12 @@ const openGluedQuery = (url: string): string => {
   const glueIndex = path.indexOf('&')
 
   if (glueIndex === -1 || path.includes('?') || nestedSchemeRegex.test(path)) {
+    return url
+  }
+
+  // A segment before the `&` shaped like a host, as in `/web/2020/example.org/a&b=c`, may start a
+  // nested url whose own path the `&` belongs to.
+  if (nestedHostRegex.test(path.slice(0, glueIndex))) {
     return url
   }
 
@@ -1438,7 +1445,6 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
-  repairedUrl = openGluedQuery(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
@@ -1447,11 +1453,12 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
     repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
-
-    return addMissingScheme(repairedUrl)
+    repairedUrl = addMissingScheme(repairedUrl)
   }
 
-  return repairedUrl
+  // The glued query opens last, once a bare `example.com/a&b=c` has its scheme, so a second call
+  // gives the same answer as the first.
+  return openGluedQuery(repairedUrl)
 }
 
 // Joins a relative or protocol-relative reference to the base and answers only with an http(s)

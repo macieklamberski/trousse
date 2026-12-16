@@ -4345,6 +4345,25 @@ describe('repairUrl', () => {
 
       expect(repairUrl(value)).toBe(value)
     })
+
+    it('should keep a backslash after a pair as written', () => {
+      const value = 'https://example.com/a&b=c\\img.jpg'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand inside a scheme-less url nested in the path as written', () => {
+      const value = 'https://web.archive.org/web/2020/example.org/a&b=c'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should open a query glued onto the path of a url without a scheme', () => {
+      const value = 'example.com/album/title&source=gmail'
+      const expected = 'https://example.com/album/title?source=gmail'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
   })
 })
 
