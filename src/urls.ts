@@ -1352,14 +1352,6 @@ const strippedDelimiterRegex = /2F|3F|3A/i
 // the text beside it, as `&l&#116;;` spells `&lt;`.
 const maxDecodePasses = 10
 
-// The URL parser drops a tab or line break anywhere, so `java\tscript:` reads as a scheme.
-const schemeRegex = /^[a-z][a-z\d+.-]*:/i
-const tabOrLineBreakRegex = /[\t\n\r]/g
-
-const startsWithScheme = (url: string): boolean => {
-  return schemeRegex.test(url.replace(tabOrLineBreakRegex, ''))
-}
-
 // No real url holds a character reference. Strict decoding only expands one with a trailing
 // semicolon, so `?id=1&copy=2` stays as it is.
 const decodeReferences = (url: string): string => {
@@ -1375,18 +1367,13 @@ const decodeReferences = (url: string): string => {
     decodedUrl = nextUrl
   }
 
-  // A browser decodes an href once, so a scheme only a deeper decode spells, as in
-  // `javascript&amp;#58;alert(1)`, is inert text there and the url stays undecoded.
-  if (startsWithScheme(decodedUrl) && !startsWithScheme(decodeHTMLStrict(url))) {
-    return stripBlankEdges(url)
-  }
-
   // A decoded edge can be blank, as an escaped space or NBSP, so the edges are stripped again.
   return stripBlankEdges(decodedUrl)
 }
 
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
 // repaired url is safe to write out. A reference escaped up to ten times decodes in one repair.
+// It checks no scheme, so `javascript:` passes through: resolving the url drops it.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
