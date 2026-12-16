@@ -95,9 +95,10 @@ describe('composeUrlHooks', () => {
   })
 
   it('should repair a link once', () => {
-    const value = 'https://example.com/a?q=&amp;lt;b'
-    const expected = 'https://example.com/a?q=&lt;b'
-    const { repairAndResolveUrl } = composeUrlHooks({})
+    const value = 'https://example.com/a'
+    const expected = 'https://example.com/a/repaired'
+    const appendingRepairUrlFn: RepairUrlFn = (url) => `${url}/repaired`
+    const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: appendingRepairUrlFn })
 
     expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
@@ -359,7 +360,7 @@ describe('composeUrlHooks', () => {
     expect<string>(cleanUrl(value)).toBe(expected)
   })
 
-  it('should refuse a repaired url as repair input, since a second pass decodes it again', () => {
+  it('should refuse a repaired url as repair input', () => {
     const value = 'https://example.com/a?q=&amp;lt;b' as RawUrl
     const { repairUrl } = composeUrlHooks()
     const repaired = repairUrl(value)
