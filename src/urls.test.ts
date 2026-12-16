@@ -4178,11 +4178,21 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(expected)
     })
 
+    it('should decode a reference its own decoded text completes, nested far deeper than any page nests it', () => {
+      const value = `https://example.com/a?b=${'&'.repeat(200_000)}#35;${'35;'.repeat(199_998)}38;lt;c`
+      const expected = 'https://example.com/a?b=<c'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
     const fixedPointCases = [
       ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
       ['&amp;#32;https://example.com/a', 'https://example.com/a'],
       ['https://example.com/a?q=&AMP;AMP;lt;b', 'https://example.com/a?q=<b'],
       [String.raw`https:\/\/example.com\/a?b=1\u0026lt;c`, 'https://example.com/a?b=1<c'],
+      ['https://example.com/a?x=1&amp;&amp;#35;38;lt;b', 'https://example.com/a?x=1<b'],
+      ['https://example.com/a?x=&amp;l&amp;#116;;b', 'https://example.com/a?x=<b'],
+      ['https://example.com/a?x=&amp;amp&amp;#59;lt;b', 'https://example.com/a?x=<b'],
     ]
 
     it.each(fixedPointCases)('should repair %s in one pass', (value, expected) => {
