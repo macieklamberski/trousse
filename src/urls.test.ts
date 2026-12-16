@@ -4171,6 +4171,20 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(expected)
     })
 
+    it('should keep a scheme only a second decode spells as it is', () => {
+      const value = 'javascript&amp;amp;#58;alert(1)'
+      const expected = 'javascript&amp;amp;#58;alert(1)'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should keep a scheme a second decode joins across a tab as it is', () => {
+      const value = 'java&amp;amp;#9;script:alert(1)'
+      const expected = 'java&amp;amp;#9;script:alert(1)'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
     const fixedPointCases = [
       ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
       ['&amp;#32;https://example.com/a', 'https://example.com/a'],

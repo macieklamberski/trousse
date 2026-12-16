@@ -360,7 +360,7 @@ describe('composeUrlHooks', () => {
     expect<string>(cleanUrl(value)).toBe(expected)
   })
 
-  it('should refuse a repaired url as repair input, since a second pass decodes it again', () => {
+  it('should refuse a repaired url as repair input', () => {
     const value = 'https://example.com/a?q=&amp;lt;b' as RawUrl
     const { repairUrl } = composeUrlHooks()
     const repaired = repairUrl(value)
