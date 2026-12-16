@@ -1348,9 +1348,11 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-// A query glued onto the path, as in `/album/title&source=gmail`, opens at the first `&` before a
-// `name=value` pair when the url has no `?`. A tail with no `=`, as in `/Procter_&_Gamble`, is path.
-const gluedQueryRegex = /^((?:https?:)?\/\/[^/?#]*\/[^?#&]*)&(?=[A-Za-z_][\w.-]*=[^?#]*(?:#|$))/i
+// A query glued onto the path, as in `/album/title&source=gmail`, opens at the path's first `&`
+// when a `name=value` tail with no `/` follows it and the url has no `?`. A nested url, as in
+// `/web/2020/https://other.com/a&b=c`, and a tail with no `=` stay as written.
+const gluedQueryRegex =
+  /^((?:(?:https?:)?\/\/)?[^/?#:]*(?::\d*)?\/(?:[^?#&/]|\/(?!\/))*)&(?=[A-Za-z_][\w.-]*=[^?#/]*(?:#|$))/i
 
 // No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
 const decodeReferences = (url: string): string => {

@@ -4268,6 +4268,31 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(value)
     })
 
+    it('should open a query glued onto the path of a bare domain', () => {
+      const value = 'example.com/album/title&source=gmail'
+      const expected = 'https://example.com/album/title?source=gmail'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should keep a pair in a folder name before a file as written', () => {
+      const value = 'https://img.example.com/w=800&h=600/photo.jpg'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand inside a url nested in the path as written', () => {
+      const value = 'https://web.archive.org/web/2020/https://example.org/a&b=c'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand in a data url as written', () => {
+      const value = 'data:text/plain,a&b=c'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
     it('should keep an ampersand before a bare word as written', () => {
       const value = 'https://example.com/v/abc123&feature'
 
