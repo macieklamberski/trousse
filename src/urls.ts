@@ -1,18 +1,4 @@
 import { decodeHTMLStrict } from 'entities'
-import {
-  archiveExtensions,
-  audioExtensions,
-  codeExtensions,
-  documentExtensions,
-  feedExtensions,
-  flashExtensions,
-  fontExtensions,
-  imageExtensions,
-  installerExtensions,
-  pageExtensions,
-  subtitleExtensions,
-  videoExtensions,
-} from './files.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -848,9 +834,6 @@ const relativeLeadChars = ['/', '.', '?', '#']
 const localhostRegex = /^localhost(?:[:/?#]|$)/i
 const portRegex = /^\d+(?:[/?#]|$)/
 
-// A bare host opening with an encoded space, as in `%20www.example.com/ep.mp3`.
-const leadingEncodedBlankRegex = /^(?:%20|%c2%a0)+(?=[a-z\d-]+(?:\.[a-z\d-]+)+(?:[:/?#]|$))/i
-
 // A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
@@ -1326,68 +1309,6 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   return `${scheme}://${url}`
 }
 
-const stripBareHostJunk = (url: string): string => {
-  return url.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
-}
-
-// Extensions that are also top-level domains, such as `example.zip`, still end a host.
-const tldExtensions = ['mobi', 'mov', 'zip']
-
-const hostFileExtensions = [
-  ...archiveExtensions,
-  ...audioExtensions,
-  ...codeExtensions,
-  ...documentExtensions,
-  ...feedExtensions,
-  ...flashExtensions,
-  ...fontExtensions,
-  ...imageExtensions,
-  ...installerExtensions,
-  ...pageExtensions,
-  ...subtitleExtensions,
-  ...videoExtensions,
-].filter((extension) => !tldExtensions.includes(extension))
-
-const dottedHostRegex = /[^.]\.[^.]/
-const trailingDotRegex = /\.$/
-
-// Adds `https://` to a bare host, as `example.com/feed`, only when the host reads as one: a valid
-// hostname with a dot between two labels, not an IP address, no userinfo, and not ending in a file
-// extension, as `feed.xml` and `index.php/feed` do.
-const addBareHostScheme = (url: string): string => {
-  const trimmed = stripBareHostJunk(url)
-  const withScheme = addMissingScheme(trimmed)
-
-  if (withScheme === trimmed) {
-    return url
-  }
-
-  const parsed = parseUrl(withScheme)
-
-  if (!parsed || parsed.username || parsed.password) {
-    return url
-  }
-
-  const hostname = parsed.hostname
-
-  if (!dottedHostRegex.test(hostname) || !isHostname(hostname)) {
-    return url
-  }
-
-  if (isIpAddress(hostname)) {
-    return url
-  }
-
-  // A sentence can end right after a file name, as in `feed.xml.`.
-  const lastLabel = hostname.replace(trailingDotRegex, '').split('.').at(-1) ?? ''
-
-  if (hostFileExtensions.includes(lastLabel)) {
-    return url
-  }
-
-  return withScheme
-}
-
 // Swaps an existing http or https scheme on a URL. Scheme-relative URLs (`//host`) and other
 // schemes (`mailto:`, `data:`, `ftp://`) are left unchanged, and so is any later `http://` inside
 // the path or query.
@@ -1483,14 +1404,14 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = fixMalformedHost(repairedUrl)
 
-  // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value gets a
-  // scheme only when its host passes the checks in addBareHostScheme.
+  // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
+  // written: the caller resolves it against a base or adds the scheme to typed input itself.
   if (!baseUrl) {
     if (repairedUrl.startsWith('//')) {
       return addMissingScheme(repairedUrl)
     }
 
-    return addBareHostScheme(repairedUrl)
+    return repairedUrl
   }
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
@@ -1498,7 +1419,7 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   const resolved = parseUrl(repairedUrl, baseUrl)
 
   if (resolved && !isHttpUrl(resolved)) {
-    return addMissingScheme(stripBareHostJunk(repairedUrl))
+    return addMissingScheme(repairedUrl.replace(wwwEmptyPortRegex, '$1'))
   }
 
   return repairedUrl

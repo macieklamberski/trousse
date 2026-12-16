@@ -3946,44 +3946,24 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
-  const noBaseBareHostCases = [
-    ['example.com/feed', 'https://example.com/feed'],
-    ['www.example.com/feed', 'https://www.example.com/feed'],
-    ['www.example.com', 'https://www.example.com'],
-    ['example.photography/feed', 'https://example.photography/feed'],
-    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
+  const noBaseBareValues = [
+    'example.com/feed',
+    'www.example.com/feed',
+    'example.com:8080/feed',
+    'feed.xml',
+    'index.php/feed',
   ]
 
-  it.each(noBaseBareHostCases)('should add https to %s with no base', (value, expected) => {
-    expect(repairUrl(value)).toBe(expected)
-  })
-
-  it('should add https to a bare host with a port with no base', () => {
-    const value = 'example.com:8080/feed'
-    const expected = 'https://example.com:8080/feed'
-
-    expect(repairUrl(value)).toBe(expected)
-  })
-
-  it('should add https to a host whose top-level domain is also a file extension', () => {
-    const value = 'example.zip/feed'
-    const expected = 'https://example.zip/feed'
-
-    expect(repairUrl(value)).toBe(expected)
-  })
-
-  it('should drop an encoded space opening a bare host', () => {
-    const value = '%20www.example.com/ep.mp3'
-    const expected = 'https://www.example.com/ep.mp3'
-
-    expect(repairUrl(value)).toBe(expected)
+  it.each(noBaseBareValues)('should keep %s as written with no base', (value) => {
+    expect(repairUrl(value)).toBe(value)
   })
 
   it('should drop the empty port of a bare www host', () => {
     const value = 'www.example.com:/ep.mp3'
+    const base = 'https://example.org/'
     const expected = 'https://www.example.com/ep.mp3'
 
-    expect(repairUrl(value)).toBe(expected)
+    expect(repairUrl(value, base)).toBe(expected)
   })
 
   it('should keep a bare host with only a password as written with no base', () => {
@@ -4066,7 +4046,7 @@ describe('repairUrl', () => {
   const blankEdgeCases = [
     [' htp://example.com/feed ', 'http://example.com/feed'],
     [' feed://example.com/feed ', 'https://example.com/feed'],
-    [' example.com/feed ', 'https://example.com/feed'],
+    [' //example.com/feed ', 'https://example.com/feed'],
     ['\thttp:example.com/feed ', 'http://example.com/feed'],
     ['\u0085https://example.org/feed\u0085', 'https://example.org/feed'],
   ]
