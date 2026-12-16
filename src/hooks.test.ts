@@ -257,6 +257,25 @@ describe('composeUrlHooks', () => {
     expect(throwing).toThrow('repairUrlFn returned a promise')
   })
 
+  it('should call a rethrowing onThrow once on a promise answer', () => {
+    const value = 'https://example.com/feed.xml'
+    const reports: Array<UrlHookThrowInfo> = []
+    const { repairAndResolveUrl } = composeUrlHooks({
+      repairUrlFn: asyncRepairUrlFn,
+      onThrow: (error, info) => {
+        reports.push(info)
+        throw error
+      },
+    })
+    const expected: Array<UrlHookThrowInfo> = [{ hook: 'repairUrlFn', url: value }]
+
+    try {
+      repairAndResolveUrl(value, baseUrl)
+    } catch {}
+
+    expect(reports).toEqual(expected)
+  })
+
   it('should drop the link repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { repairAndResolveUrl } = composeUrlHooks({ repairUrlFn: () => '' })
@@ -278,6 +297,48 @@ describe('composeUrlHooks', () => {
     })
 
     expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop an empty url before a custom resolveUrlFn', () => {
+    const value = ''
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a blank url before a custom resolveUrlFn', () => {
+    const value = '  '
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a link made only of C0 controls', () => {
+    const value = '\x01\x02'
+    const { repairAndResolveUrl } = composeUrlHooks({})
+
+    expect(repairAndResolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should drop a url made only of C0 controls before a custom resolveUrlFn', () => {
+    const value = '\x01\x02'
+    const { resolveUrl } = composeUrlHooks({
+      resolveUrlFn: (url, baseUrl) => new URL(url, baseUrl).href,
+    })
+
+    expect(resolveUrl(value, baseUrl)).toBeUndefined()
+  })
+
+  it('should keep a link whose C0 controls surround a path', () => {
+    const value = '\x01feed.xml\x02'
+    const { repairAndResolveUrl } = composeUrlHooks({})
+    const expected = 'https://example.org/blog/feed.xml'
+
+    expect<string | undefined>(repairAndResolveUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should answer with the blank string matchUrlFn returns', () => {
@@ -600,6 +661,60 @@ describe('toRawUrl', () => {
 
     expect<string | undefined>(definite).toBe(expected)
   })
+
+  it('should refuse a repaired url', () => {
+    const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
+    const { repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    // @ts-expect-error A repaired url is never marked raw again.
+    const raw = toRawUrl(repaired)
+    const expected = 'https://example.com/a?q=<b'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never marked raw again.
+    const raw = toRawUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const { matchUrl } = composeUrlHooks()
+    const matched = matchUrl(value)
+    // @ts-expect-error A matched url is never marked raw again.
+    const raw = toRawUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a built url', () => {
+    const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+    const built = toBuiltUrl(value)
+    // @ts-expect-error A built url needs none of the url hooks.
+    const raw = toRawUrl(built)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(raw).toBe(expected)
+  })
+
+  it('should refuse a possibly missing resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value)
+    // @ts-expect-error A resolved url is never marked raw again.
+    const raw = toRawUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string | undefined>(raw).toBe(expected)
+  })
 })
 
 describe('toBuiltUrl', () => {
@@ -642,6 +757,58 @@ describe('toBuiltUrl', () => {
     const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
 
     expect<string>(resolved).toBe(expected)
+  })
+
+  it('should refuse a raw url, since a url read from input needs the url hooks', () => {
+    const value = toRawUrl('https://www.youtube.com/embed/dQw4w9WgXcQ')
+    // @ts-expect-error A raw url is never marked built.
+    const built = toBuiltUrl(value)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a repaired url', () => {
+    const value = 'https://example.com/a?q=&amp;amp;lt;b' as RawUrl
+    const { repairUrl } = composeUrlHooks()
+    const repaired = repairUrl(value)
+    // @ts-expect-error A repaired url is never marked built.
+    const built = toBuiltUrl(repaired)
+    const expected = 'https://example.com/a?q=<b'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a resolved url', () => {
+    const value = 'https://example.com/feed.xml' as RawUrl
+    const { repairAndResolveUrl } = composeUrlHooks()
+    const resolved = repairAndResolveUrl(value) ?? ''
+    // @ts-expect-error A resolved url is never marked built.
+    const built = toBuiltUrl(resolved)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a matched url', () => {
+    const value = 'https://example.com/feed.xml' as ResolvedUrl
+    const { matchUrl } = composeUrlHooks()
+    const matched = matchUrl(value)
+    // @ts-expect-error A matched url is never marked built.
+    const built = toBuiltUrl(matched)
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(built).toBe(expected)
+  })
+
+  it('should refuse a possibly missing raw url', () => {
+    const values: Array<string> = ['https://www.youtube.com/embed/dQw4w9WgXcQ']
+    const raw = toRawUrl(values.at(0))
+    // @ts-expect-error A raw url is never marked built.
+    const built = toBuiltUrl(raw)
+    const expected = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
+
+    expect<string | undefined>(built).toBe(expected)
   })
 })
 

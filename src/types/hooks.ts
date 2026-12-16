@@ -54,7 +54,7 @@ export type UrlHooks = {
 }
 
 // A plain string, or a url of the stage the hook reads. A url of any other stage is never.
-type UrlInput<TUrl extends string, TStage extends string> =
+export type UrlInput<TUrl extends string, TStage extends string> =
   TUrl extends UrlStage<string> ? (TUrl extends UrlStage<TStage> ? TUrl : never) : TUrl
 
 // Each member takes a plain string or the brand it reads and refuses any other brand, so a url a
