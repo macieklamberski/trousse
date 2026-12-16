@@ -4163,6 +4163,22 @@ describe('repairUrl', () => {
 
       expect(repairUrl(value)).toBe(value)
     })
+
+    it('should decode an entity escaped twice', () => {
+      const value = 'https://example.com/wiki/Don&amp;apos;t_Be_Late'
+      const expected = "https://example.com/wiki/Don't_Be_Late"
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    it('should stop decoding an ampersand escaped far deeper than any page escapes it', () => {
+      const value = `https://example.com/a&${'#38;'.repeat(400_000)}lt;b`
+      const expected = 1_599_994
+
+      const repairedUrl = repairUrl(value)
+
+      expect(repairedUrl.length).toBe(expected)
+    })
   })
 
   describe('hostname labels spelled like schemes', () => {

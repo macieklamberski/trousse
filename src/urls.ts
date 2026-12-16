@@ -1348,9 +1348,12 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+// A page can escape its markup several times over, and no real url holds a character reference, so
+// one left after a decode is still an escape. The cap bounds a value built to escape itself deeply.
+const maxEntityDecodes = 4
+
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. It decodes HTML character references, so a second pass can
-// change the url: run it once, on the value as the markup holds it.
+// repaired url is safe to write out. Repairing a repaired url gives it back unchanged.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
@@ -1359,8 +1362,14 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
 
   // Strict decoding only expands entities with a trailing semicolon, so a query parameter whose
   // name matches an entity, as in `?id=1&copy=2`, is not turned into `?id=1©=2`.
-  if (repairedUrl.includes('&')) {
-    repairedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
+  for (let pass = 0; pass < maxEntityDecodes && repairedUrl.includes('&'); pass++) {
+    const decodedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
+
+    if (decodedUrl === repairedUrl) {
+      break
+    }
+
+    repairedUrl = decodedUrl
   }
 
   if (escapedSchemeRegex.test(repairedUrl)) {
