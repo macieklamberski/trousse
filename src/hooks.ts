@@ -63,10 +63,17 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
   return answer
 }
 
+const printableStartRegex = /^[!-~]/
+
 // A browser strips C0 controls and spaces from the edges of a url, so one made only of them, or
 // only of blank characters, names no url, and a resolver joining it to the base answers with the
 // page itself.
 const isBlankUrl = (url: string): boolean => {
+  // Almost every url opens with a printable ASCII character, which no strip removes.
+  if (printableStartRegex.test(url)) {
+    return false
+  }
+
   return !isNonEmptyString(url) || !stripUrlIgnorableChars(url)
 }
 
