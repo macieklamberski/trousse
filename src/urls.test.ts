@@ -3986,6 +3986,18 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should keep a bare host with only a password as written with no base', () => {
+    const value = ':secret@example.com/feed'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a file name before a sentence period as written with no base', () => {
+    const value = 'feed.xml.'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a bare host with userinfo as written with no base', () => {
     const value = 'me@example.com'
 
@@ -5590,6 +5602,13 @@ describe('normalizeUrl', () => {
 })
 
 describe('foldUri', () => {
+  it('should fold a schemeless localhost uri like its http form', () => {
+    const value = 'localhost/ns/'
+    const expected = 'localhost/ns'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
   it('should fold the scheme and a leading www', () => {
     const value = 'http://www.w3.org/2005/Atom'
     const expected = 'w3.org/2005/atom'

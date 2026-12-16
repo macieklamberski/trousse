@@ -1349,6 +1349,7 @@ const hostFileExtensions = [
 ].filter((extension) => !tldExtensions.includes(extension))
 
 const dottedHostRegex = /[^.]\.[^.]/
+const trailingDotRegex = /\.$/
 
 // Adds `https://` to a bare host, as `example.com/feed`, only when the host reads as one: a valid
 // hostname with a dot between two labels, not an IP address, no userinfo, and not ending in a file
@@ -1363,7 +1364,7 @@ const addBareHostScheme = (url: string): string => {
 
   const parsed = parseUrl(withScheme)
 
-  if (!parsed || parsed.username) {
+  if (!parsed || parsed.username || parsed.password) {
     return url
   }
 
@@ -1377,7 +1378,8 @@ const addBareHostScheme = (url: string): string => {
     return url
   }
 
-  const lastLabel = hostname.slice(hostname.lastIndexOf('.') + 1)
+  // A sentence can end right after a file name, as in `feed.xml.`.
+  const lastLabel = hostname.replace(trailingDotRegex, '').split('.').at(-1) ?? ''
 
   if (hostFileExtensions.includes(lastLabel)) {
     return url
@@ -1808,7 +1810,8 @@ const emptyFragmentRegex = /#$/
 // trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
-  const repaired = repairUrl(uri).toLowerCase()
+  // repairUrl adds no scheme to `localhost/ns`, and normalizeUrl only folds a url it can parse.
+  const repaired = addMissingScheme(repairUrl(uri)).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,
