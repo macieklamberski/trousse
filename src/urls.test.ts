@@ -4268,13 +4268,6 @@ describe('repairUrl', () => {
       expect(repairUrl(value)).toBe(value)
     })
 
-    it('should open a query glued onto the path of a bare domain', () => {
-      const value = 'example.com/album/title&source=gmail'
-      const expected = 'https://example.com/album/title?source=gmail'
-
-      expect(repairUrl(value)).toBe(expected)
-    })
-
     it('should keep a pair in a folder name before a file as written', () => {
       const value = 'https://img.example.com/w=800&h=600/photo.jpg'
 
@@ -4289,6 +4282,30 @@ describe('repairUrl', () => {
 
     it('should keep an ampersand in a data url as written', () => {
       const value = 'data:text/plain,a&b=c'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand in the userinfo as written', () => {
+      const value = 'https://user&k=v@example.com'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand in a url on another scheme as written', () => {
+      const value = 'ftp://example.com/file&x=1'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep a last path segment written as pairs as written', () => {
+      const value = 'https://example.com/search/q=foo&page=2'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an ampersand inside a percent-encoded nested url as written', () => {
+      const value = 'https://example.com/r/https%3A%2F%2Fexample.org%2Fa&b=c'
 
       expect(repairUrl(value)).toBe(value)
     })

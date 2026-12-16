@@ -1348,11 +1348,38 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+const httpAuthorityRegex = /^(?:https?:)?\/\/[^/?#]*/i
+const gluedPairRegex = /^[A-Za-z_][\w.-]*=[^/]*$/
+const nestedSchemeRegex = /:|%3A/i
+
 // A query glued onto the path, as in `/album/title&source=gmail`, opens at the path's first `&`
-// when a `name=value` tail with no `/` follows it and the url has no `?`. A nested url, as in
-// `/web/2020/https://other.com/a&b=c`, and a tail with no `=` stay as written.
-const gluedQueryRegex =
-  /^((?:(?:https?:)?\/\/)?[^/?#:]*(?::\d*)?\/(?:[^?#&/]|\/(?!\/))*)&(?=[A-Za-z_][\w.-]*=[^?#/]*(?:#|$))/i
+// when its own segment holds no `=` and a `name=value` tail with no `/` follows. A url with a `?`
+// or with a url nested in its path stays as written.
+const openGluedQuery = (url: string): string => {
+  const authority = httpAuthorityRegex.exec(url)?.[0]
+
+  if (!authority) {
+    return url
+  }
+
+  const hashIndex = url.indexOf('#')
+  const path = url.slice(authority.length, hashIndex === -1 ? url.length : hashIndex)
+  const glueIndex = path.indexOf('&')
+
+  if (glueIndex === -1 || path.includes('?') || nestedSchemeRegex.test(path)) {
+    return url
+  }
+
+  const segment = path.slice(path.lastIndexOf('/', glueIndex) + 1, glueIndex)
+
+  if (segment.includes('=') || !gluedPairRegex.test(path.slice(glueIndex + 1))) {
+    return url
+  }
+
+  const queryIndex = authority.length + glueIndex
+
+  return `${url.slice(0, queryIndex)}?${url.slice(queryIndex + 1)}`
+}
 
 // No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
 const decodeReferences = (url: string): string => {
@@ -1411,7 +1438,7 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
-  repairedUrl = repairedUrl.replace(gluedQueryRegex, '$1?')
+  repairedUrl = openGluedQuery(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
