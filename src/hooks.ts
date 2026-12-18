@@ -89,8 +89,8 @@ const keepHttpUrl = (url: string | undefined): ResolvedUrl | undefined => {
 // string once, resolve it against the base, then drop anything but an absolute http(s) url. A hook
 // that throws counts as one that answered its input, so a throwing resolve hands on the repaired
 // url, which the guard keeps when absolute and drops when relative. Any answer a hook returns is
-// used as written, so a blank repair drops the url and a blank match is the caller's. A blank
-// clean drops the url too, since it names nothing to write.
+// used as written, so a blank repair drops the url and a blank match is the caller's. An undefined
+// or blank clean drops the url too, since it names nothing to write.
 export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   const {
     repairUrlFn = repairUrl,

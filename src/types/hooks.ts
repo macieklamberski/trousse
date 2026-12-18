@@ -29,8 +29,9 @@ export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
 // Turns a resolved url into the form only compared, never written out.
 export type MatchUrlFn = (url: string) => string
 
-// Turns a resolved url into the form written to the output. A blank answer drops the url.
-export type CleanUrlFn = (url: string) => string
+// Turns a resolved url into the form written to the output. An undefined or blank answer drops
+// the url.
+export type CleanUrlFn = (url: string) => string | undefined
 
 // The caller hook a throw or a rejection came from.
 export type UrlHookName = 'repairUrlFn' | 'resolveUrlFn' | 'matchUrlFn' | 'cleanUrlFn'

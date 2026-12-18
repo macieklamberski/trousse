@@ -357,6 +357,14 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
+  it('should drop the url when cleanUrlFn answers with undefined', () => {
+    const value = 'https://example.com/feed.xml'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => undefined })
+    const expected = undefined
+
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
+  })
+
   it('should drop the url when cleanUrlFn answers with only blank characters', () => {
     const value = 'https://example.com/feed.xml'
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => ' \t\u00a0\ufeff' })
