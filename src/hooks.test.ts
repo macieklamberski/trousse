@@ -349,12 +349,36 @@ describe('composeUrlHooks', () => {
     expect<string>(matchUrl(value)).toBe(expected)
   })
 
-  it('should answer with the blank string cleanUrlFn returns', () => {
+  it('should drop the url when cleanUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => '' })
-    const expected = ''
+    const expected = undefined
 
-    expect<string>(cleanUrl(value)).toBe(expected)
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should drop the url when cleanUrlFn answers with undefined', () => {
+    const value = 'https://example.com/feed.xml'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => undefined })
+    const expected = undefined
+
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should drop the url when cleanUrlFn answers with only blank characters', () => {
+    const value = 'https://example.com/feed.xml'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => ' \t\u00a0\ufeff' })
+    const expected = undefined
+
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
+  })
+
+  it('should answer with a cleanUrlFn result that has blank edges as written', () => {
+    const value = 'https://example.com/feed.xml?utm_source=feed'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => ' https://example.com/feed.xml ' })
+    const expected = ' https://example.com/feed.xml '
+
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
   it('should compose the default hooks when called without any', () => {
@@ -402,7 +426,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => url.split('?')[0] })
     const expected = 'https://example.com/feed.xml'
 
-    expect<string>(cleanUrl(value)).toBe(expected)
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
   it('should keep the url a throwing cleanUrlFn was handed', () => {
@@ -410,7 +434,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: throwingHook, onThrow: ignore })
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
-    expect<string>(cleanUrl(value)).toBe(expected)
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
   it('should keep the url when no cleanUrlFn is set', () => {
@@ -418,7 +442,7 @@ describe('composeUrlHooks', () => {
     const { cleanUrl } = composeUrlHooks({})
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
-    expect<string>(cleanUrl(value)).toBe(expected)
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
   it('should refuse a repaired url as repair input', () => {
@@ -481,7 +505,7 @@ describe('composeUrlHooks', () => {
     const cleaned = cleanUrl(value)
     const expected = 'https://example.com/feed.xml'
 
-    expect<string>(cleaned).toBe(expected)
+    expect<string | undefined>(cleaned).toBe(expected)
   })
 
   it('should take a repaired url as matchUrl input', () => {
@@ -541,7 +565,7 @@ describe('composeUrlHooks', () => {
     const cleaned = cleanUrl(matched)
     const expected = 'https://example.com/feed.xml?utm_source=feed'
 
-    expect<string>(cleaned).toBe(expected)
+    expect<string | undefined>(cleaned).toBe(expected)
   })
 })
 
