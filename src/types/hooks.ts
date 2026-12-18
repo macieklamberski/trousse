@@ -29,7 +29,7 @@ export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
 // Turns a resolved url into the form only compared, never written out.
 export type MatchUrlFn = (url: string) => string
 
-// Turns a resolved url into the form written to the output.
+// Turns a resolved url into the form written to the output. A blank answer drops the url.
 export type CleanUrlFn = (url: string) => string
 
 // The caller hook a throw or a rejection came from.
@@ -74,6 +74,7 @@ export type ComposedUrlHooks = {
   ) => ResolvedUrl | undefined
   // A url resolveUrlFn rejected is still matched, so a repaired url is read too.
   matchUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved' | 'repaired'>) => MatchedUrl
-  // Any string cleanUrlFn answers with is the caller's, so the answer carries no brand.
-  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => string
+  // Any string cleanUrlFn answers with is the caller's, so the answer carries no brand. A blank
+  // answer is undefined, a url dropped from the output.
+  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => string | undefined
 }
