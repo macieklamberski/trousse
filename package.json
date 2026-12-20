@@ -41,8 +41,8 @@
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",
-    "kvalita": "^1.49.0",
-    "tsdown": "0.23.9"
+    "kvalita": "^1.53.0",
+    "tsdown": "0.23.10"
   },
   "dependencies": {
     "entities": "^9.0.0"
