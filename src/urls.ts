@@ -1794,7 +1794,13 @@ export const createUrlVariants = (url: string): Array<string> => {
   const hostname = stripWww(parsed.hostname)
   const hostnames = [hostname]
 
-  if (hostname.includes('.') && !isIpAddress(hostname)) {
+  // A `www.` form exists only on the name a site owner registered. Under a subdomain such as
+  // `blog.tumblr.com` it names no host, and a wildcard certificate does not cover it.
+  if (
+    getRegistrableDomain(parsed) === hostname &&
+    hostname.includes('.') &&
+    !isIpAddress(hostname)
+  ) {
     hostnames.push(`www.${hostname}`)
   }
 
