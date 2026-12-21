@@ -1797,8 +1797,8 @@ export const createUrlVariants = (url: string): Array<string> => {
   const isRegisteredName = getRegistrableDomain(parsed) === hostname
   const hasWww = isHostOf(parsed, wwwPrefixRegex)
 
-  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one:
-  // made up, it names no host, and a wildcard certificate does not cover it.
+  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one,
+  // since a platform's wildcard certificate does not cover `www.blog.tumblr.com`.
   if ((isRegisteredName || hasWww) && hostname.includes('.') && !isIpAddress(hostname)) {
     hostnames.push(`www.${hostname}`)
   }
