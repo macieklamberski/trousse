@@ -6225,15 +6225,19 @@ describe('createUrlVariants', () => {
     expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
   })
 
-  it('should drop the www of a platform subdomain spelled with one', () => {
+  it('should keep the www of a subdomain spelled with one', () => {
     const expected = [
-      'https://blog.tumblr.com/rss',
-      'https://blog.tumblr.com/rss/',
-      'http://blog.tumblr.com/rss',
-      'http://blog.tumblr.com/rss/',
+      'https://ncbi.nlm.nih.gov/pubmed',
+      'https://ncbi.nlm.nih.gov/pubmed/',
+      'https://www.ncbi.nlm.nih.gov/pubmed',
+      'https://www.ncbi.nlm.nih.gov/pubmed/',
+      'http://ncbi.nlm.nih.gov/pubmed',
+      'http://ncbi.nlm.nih.gov/pubmed/',
+      'http://www.ncbi.nlm.nih.gov/pubmed',
+      'http://www.ncbi.nlm.nih.gov/pubmed/',
     ]
 
-    expect(createUrlVariants('https://www.blog.tumblr.com/rss')).toEqual(expected)
+    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
   })
 
   it('should keep the www variant for a registered name under a two-label suffix', () => {
