@@ -90,8 +90,18 @@ const typedLeadRegex = /* @__PURE__ */ new RegExp(
   `^(?:${invisibleClass}|${encodedInvisible}|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
   'iu',
 )
-// The lookbehind starts the match only at the head of a run, so a long inner run is read once.
-const typedTailRegex = /* @__PURE__ */ new RegExp(`(?<!${invisibleClass})${invisibleClass}+$`, 'u')
+const invisibleRegex = /* @__PURE__ */ new RegExp(
+  `^(?:${invisibleClass}|${encodedInvisible})*$`,
+  'iu',
+)
+const typedTailRegex = /* @__PURE__ */ new RegExp(
+  `(?:${invisibleClass}+|${encodedInvisible}|&(?:amp;)*#?\\w+;)$`,
+  'iu',
+)
+
+// Longer than any reference to an invisible character, so a long url is not read again per step.
+const typedTailLength = 48
+
 // Behind a scheme, the mailbox of `editor@example.com` would read as the user of the host.
 const mailAddressRegex = /^[^/?#]*@/
 
@@ -110,6 +120,24 @@ const isBlankUrl = (url: unknown): boolean => {
   }
 
   return !isNonEmptyString(url) || !stripUrlIgnorableChars(url)
+}
+
+// Drops the invisible characters behind a typed url, in the spellings typedLeadRegex reads in
+// front. A reference to any other character is the caller's repair to read.
+const trimTypedTail = (url: string): string => {
+  let end = url.length
+
+  while (end > 0) {
+    const tail = typedTailRegex.exec(url.slice(Math.max(0, end - typedTailLength), end))?.[0]
+
+    if (!tail || !invisibleRegex.test(decodeReferences(tail))) {
+      break
+    }
+
+    end -= tail.length
+  }
+
+  return url.slice(0, end)
 }
 
 const keepHttpUrl = (url: string | undefined): ResolvedUrl | undefined => {
@@ -271,10 +299,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
     // A blank or a dot in front hides the scheme, so `%20mailto:` would read as a host.
     // Only the head is decoded, since a reference behind it is the caller's repair to read.
-    const trimmed = url
-      .replace(typedHeadRegex, decodeReferences)
-      .replace(typedLeadRegex, '')
-      .replace(typedTailRegex, '')
+    const head = url.replace(typedHeadRegex, decodeReferences).replace(typedLeadRegex, '')
+    const trimmed = trimTypedTail(head)
     // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
     // Asked for https, a caller's own repair picks the scheme of `//example.com`.
     const typed =

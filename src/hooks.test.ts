@@ -963,6 +963,51 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
     })
 
+    const invisibleTails = [
+      '&#8203;',
+      '&#x200B;',
+      '&amp;#8203;',
+      '&nbsp;',
+      '%E2%80%8B',
+      '%e2%80%8b',
+      '%C2%A0',
+      '%20',
+      '%0A',
+      '&#8203;%E2%80%8B\u200b',
+    ]
+
+    it.each(invisibleTails)(
+      'should drop an escaped invisible character behind a url: %s',
+      (tail) => {
+        const value = `https://example.com/feed${tail}`
+        const expected = 'https://example.com/feed'
+
+        expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+      },
+    )
+
+    const visibleTails = ['&amp;', '&copy;', '%C3%A9', '%2F']
+
+    it.each(visibleTails)('should leave a visible tail to the repair of the caller: %s', (tail) => {
+      const value = `https://example.com/?page=1${tail}`
+      const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
+    it('should drop a long run of escaped zero-width spaces behind a url', () => {
+      const value = `https://example.com/feed${'&#8203;'.repeat(100_000)}`
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a url with a long run of escaped zero-width spaces inside', () => {
+      const value = `https://example.com/${'%E2%80%8B'.repeat(100_000)}x`
+
+      expect(resolveTypedUrl(value)).toBeDefined()
+    })
+
     it('should add the given scheme to a scheme-relative url with a reference in its host', () => {
       const value = '//www&#46;example.com/feed'
       const expected = 'http://www.example.com/feed'
