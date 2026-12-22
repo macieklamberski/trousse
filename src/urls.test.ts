@@ -6241,13 +6241,8 @@ describe('createUrlVariants', () => {
     expect(createUrlVariants('https://user:secret@example.com/feed.xml')).toEqual(expected)
   })
 
-  it('should keep a subdomain under the www variant', () => {
-    const expected = [
-      'https://blog.example.com/feed.xml',
-      'https://www.blog.example.com/feed.xml',
-      'http://blog.example.com/feed.xml',
-      'http://www.blog.example.com/feed.xml',
-    ]
+  it('should skip the www variant for a subdomain', () => {
+    const expected = ['https://blog.example.com/feed.xml', 'http://blog.example.com/feed.xml']
 
     expect(createUrlVariants('https://blog.example.com/feed.xml')).toEqual(expected)
   })
@@ -6262,6 +6257,43 @@ describe('createUrlVariants', () => {
     const expected = ['https://localhost/feed.xml', 'http://localhost/feed.xml']
 
     expect(createUrlVariants('https://localhost/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a platform subdomain', () => {
+    const expected = [
+      'https://blog.tumblr.com/rss',
+      'https://blog.tumblr.com/rss/',
+      'http://blog.tumblr.com/rss',
+      'http://blog.tumblr.com/rss/',
+    ]
+
+    expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
+  })
+
+  it('should keep the www of a subdomain spelled with one', () => {
+    const expected = [
+      'https://ncbi.nlm.nih.gov/pubmed',
+      'https://ncbi.nlm.nih.gov/pubmed/',
+      'https://www.ncbi.nlm.nih.gov/pubmed',
+      'https://www.ncbi.nlm.nih.gov/pubmed/',
+      'http://ncbi.nlm.nih.gov/pubmed',
+      'http://ncbi.nlm.nih.gov/pubmed/',
+      'http://www.ncbi.nlm.nih.gov/pubmed',
+      'http://www.ncbi.nlm.nih.gov/pubmed/',
+    ]
+
+    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
+  })
+
+  it('should keep the www variant for a registered name under a two-label suffix', () => {
+    const expected = [
+      'https://example.co.uk/feed.xml',
+      'https://www.example.co.uk/feed.xml',
+      'http://example.co.uk/feed.xml',
+      'http://www.example.co.uk/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.co.uk/feed.xml')).toEqual(expected)
   })
 
   it('should return an empty array for a scheme other than http and https', () => {
