@@ -259,6 +259,19 @@ describe('coerceDate', () => {
     expect(coerceDate(Number.NaN)).toBeUndefined()
   })
 
+  it('should return undefined for a date string printed from NaN fields', () => {
+    const value = ', NaN  NaN NaN:NaN:NaN +0200'
+
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  it('should parse an RFC 822 date string', () => {
+    const value = 'Tue, 10 Jun 2025 14:30:00 +0200'
+    const expected = new Date('2025-06-10T12:30:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
   it('should return undefined for boolean, object, array', () => {
     expect(coerceDate(true)).toBeUndefined()
     expect(coerceDate({ date: '2026-01-01' })).toBeUndefined()
