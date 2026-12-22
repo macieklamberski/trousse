@@ -307,7 +307,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
-    return calls.resolveUrl<string>(addMissingScheme(repaired, scheme))
+    // Only the repair decodes a url escaped whole, with the invisible character at its end.
+    return calls.resolveUrl<string>(addMissingScheme(trimTypedTail(repaired), scheme))
   }
 
   return {

@@ -987,6 +987,20 @@ describe('composeUrlHooks', () => {
       },
     )
 
+    it('should drop an invisible character at the end of a url escaped whole', () => {
+      const value = 'https%3A%2F%2Fexample.com%2Ffeed%E2%80%8B'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should keep a percent escape at the end of a url escaped whole', () => {
+      const value = 'https%3A%2F%2Fexample.com%2F%3Fdelimiter%3D%2509'
+      const expected = 'https://example.com/?delimiter=%09'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
     it('should drop a long run of escaped zero-width spaces behind a url', () => {
       const value = `https://example.com/feed${'&#8203;'.repeat(100_000)}`
       const expected = 'https://example.com/feed'
