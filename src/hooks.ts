@@ -77,14 +77,20 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 }
 
 const printableStartRegex = /^[!-~]/
-// Up to the first `/`, `?` or `#` that is no part of a reference such as `&#58;`.
-const typedHeadRegex = /^\s*(?:[^\s/?#&]|&#?\w+;?)*/
-// What a person leaves in front of a host, in any order: a blank, a stray dot, as `./feed` and
-// `../feed` are paths, and a feed scheme with no slashes behind it, as in `feed:example.com/rss`.
+// Up to the end of the host or of a scheme, where a `#` can belong to a reference such as `&#58;`.
+const typedHeadRegex = /^[\s.]*(?:\/\/)?(?:[^\s/?#&]|&#?\w+;?)*/
+// Blanks with U+0085, C0 controls, the zero-width characters with the direction marks, and the
+// word joiner, which come along with a link copied from a page or a chat.
+const invisibleClass = '[\\s\\x00-\\x1F\\x85\\u200B-\\u200F\\u2060]'
+const encodedInvisible = '%[01][0-9a-f]|%20|%c2%(?:85|a0)|%e2%80%8[b-f]|%e2%81%a0|%ef%bb%bf'
+// What a person leaves in front of a host, in any order: an invisible character, a stray dot, as
+// `./feed` and `../feed` are paths, and a feed scheme with no slashes, as in `feed:example.com`.
 const typedLeadRegex = /* @__PURE__ */ new RegExp(
-  `^(?:\\s|%20|%0[9ad]|%c2%a0|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
+  `^(?:${invisibleClass}|${encodedInvisible}|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
   'i',
 )
+// The lookbehind starts the match only at the head of a run, so a long inner run is read once.
+const typedTailRegex = /* @__PURE__ */ new RegExp(`(?<!${invisibleClass})${invisibleClass}+$`)
 // Behind a scheme, the mailbox of `editor@example.com` would read as the user of the host.
 const mailAddressRegex = /^[^/?#]*@/
 
@@ -224,11 +230,11 @@ const createUrlHookCalls = (hooks: UrlHooks): UrlHookCalls => {
       return
     }
 
+    // A browser reads ` #note` as `#note`, and no repair may have trimmed it.
+    const link = printableStartRegex.test(repaired) ? repaired : stripUrlIgnorableChars(repaired)
     // Resolved, a link within the page such as `#note` would lead away from it. A url resolveUrlFn
     // rejected, such as a `mailto:` link, is cleaned as published.
-    const cleanable = repaired.startsWith('#')
-      ? repaired
-      : (resolveRepaired(repaired, baseUrl) ?? url)
+    const cleanable = link.startsWith('#') ? link : (resolveRepaired(repaired, baseUrl) ?? url)
     const answer = callCleanHook(cleanable)
 
     if (isBlankUrl(answer)) {
@@ -264,7 +270,10 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 
     // A blank or a dot in front hides the scheme, so `%20mailto:` would read as a host.
     // Only the head is decoded, since a reference behind it is the caller's repair to read.
-    const trimmed = url.replace(typedHeadRegex, decodeReferences).replace(typedLeadRegex, '')
+    const trimmed = url
+      .replace(typedHeadRegex, decodeReferences)
+      .replace(typedLeadRegex, '')
+      .replace(typedTailRegex, '')
     // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
     // Asked for https, a caller's own repair picks the scheme of `//example.com`.
     const typed =

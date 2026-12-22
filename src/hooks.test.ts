@@ -491,6 +491,22 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
   })
 
+  it('should clean a link within the page behind a control character', () => {
+    const value = '\u0001#note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should clean a link within the page behind a space no repair trims', () => {
+    const value = ' #note'
+    const { unrepaired } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(unrepaired.cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
   it('should answer a string with no missing url when passed on as a function', () => {
     const values = ['https://example.com/feed.xml']
     const { matchUrl } = composeUrlHooks()
@@ -882,6 +898,61 @@ describe('composeUrlHooks', () => {
       const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
 
       expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
+    it('should drop a zero-width space in front of a url', () => {
+      const value = '\u200bhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop an encoded zero-width space in front of a url', () => {
+      const value = '%E2%80%8Bhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a control character in front of a url', () => {
+      const value = '\u0000feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a word joiner in front of a bare host', () => {
+      const value = '\u2060example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a zero-width space behind a url', () => {
+      const value = 'https://example.com/feed\u200b'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add the given scheme to a scheme-relative url with a reference in its host', () => {
+      const value = '//www&#46;example.com/feed'
+      const expected = 'http://www.example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a reference to a slash behind a scheme-relative host', () => {
+      const value = '//example.com&#47;feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a url with a long run of zero-width spaces inside', () => {
+      const value = `https://example.com/${'\u200b'.repeat(200_000)}x`
+
+      expect(resolveTypedUrl(value)).toBeDefined()
     })
 
     it('should add https to a host behind an encoded space', () => {
