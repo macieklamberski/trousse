@@ -660,6 +660,13 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
     })
 
+    it('should read a scheme-relative url as the given scheme', () => {
+      const value = '//example.com/feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
     it('should add https to a host behind an encoded space', () => {
       const value = '%20www.example.com/episode.mp3'
       const expected = 'https://www.example.com/episode.mp3'

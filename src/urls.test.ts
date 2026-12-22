@@ -4174,6 +4174,56 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(value)
   })
 
+  it('should decode a url escaped whole', () => {
+    const value = 'http%3A%2F%2Fexample.com%2Findex.php%3Froute%3Dproduct%26path%3D60'
+    const expected = 'http://example.com/index.php?route=product&path=60'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a url escaped whole when a base is given', () => {
+    const value = 'https%3A%2F%2Fmedia.example.com%2Fep.mp3'
+    const base = 'https://example.org/feed/'
+    const expected = 'https://media.example.com/ep.mp3'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should decode a url whose slashes are escaped and colon is not', () => {
+    const value = 'https:%2F%2Fexample.com%2Ffeed'
+    const expected = 'https://example.com/feed'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode one level of a url escaped whole', () => {
+    const value = 'https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Da%2526b'
+    const expected = 'https://example.com/search?q=a%26b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes of a query added to a url escaped whole', () => {
+    const value = 'https%3A%2F%2Fexample.com%2Fsearch?q=a%26b'
+    const expected = 'https://example.com/search?q=a%26b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode only the colon of a url whose slashes are raw', () => {
+    const value = 'https%3A//example.com/search?q=a%26b'
+    const expected = 'https://example.com/search?q=a%26b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an escaped url held in a path', () => {
+    const value = '/proxy/https%3A%2F%2Fexample.com%2Fa.jpg'
+    const base = 'https://example.org/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
   it('should restore a scheme whose percent signs were stripped', () => {
     const value = 'https3A2F2Fexample.com'
     const expected = 'https://example.com'

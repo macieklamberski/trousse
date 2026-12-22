@@ -25,6 +25,7 @@ import {
   resolveFeedScheme,
   resolveUrl,
   stripUrlIgnorableChars,
+  upgradeScheme,
 } from './urls.js'
 
 type CallUrlHookOptions<TAnswer> = {
@@ -244,11 +245,17 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
+    const trimmed = url.trim()
     // The repair turns every feed scheme into https, so it is read first.
-    const repaired = calls.repairUrl<string>(resolveFeedScheme(url.trim(), scheme))
+    const repaired = calls.repairUrl<string>(resolveFeedScheme(trimmed, scheme))
 
     if (isBlankUrl(repaired)) {
       return
+    }
+
+    // The repair writes https for `//example.com`, which names no scheme.
+    if (trimmed.startsWith('//')) {
+      return calls.resolveUrl<string>(upgradeScheme(repaired, scheme))
     }
 
     return calls.resolveUrl<string>(addMissingScheme(repaired, scheme))

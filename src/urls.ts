@@ -1325,6 +1325,12 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+// A url escaped whole, as in `https%3A%2F%2Fexample.com%2Fa`, would join the base as a path. A raw
+// `?` or `#` was added after the escaping, so the escapes behind it belong to the url.
+const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^?#]*/i
+// With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
+const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
+
 // No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
 const decodeReferences = (url: string): string => {
   let decodedUrl = url
@@ -1360,6 +1366,9 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
       .replace(escapedPunctuationRegex, '$1')
     repairedUrl = decodeReferences(repairedUrl)
   }
+
+  repairedUrl = repairedUrl.replace(encodedUrlRegex, decodePercent)
+  repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
 
