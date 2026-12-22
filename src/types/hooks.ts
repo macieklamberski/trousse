@@ -71,6 +71,8 @@ export type UrlHookCall<TAnswer> = {
     url: Nullish<TUrl & UrlInput<TUrl, UrlInputStage>>,
     baseUrl?: string,
   ): TAnswer | undefined
+  // Repeated, since a function passed on as a value takes the types of its last overload.
+  <TUrl extends string>(url: TUrl & UrlInput<TUrl, UrlInputStage>, baseUrl?: string): TAnswer
 }
 
 // Each member takes the url as read and runs the steps before it, so a url of any stage but a
@@ -82,9 +84,10 @@ export type UrlHookCalls = {
   // Repaired, resolved, then matched. A url resolveUrlFn rejected is matched as repaired, and one
   // matchUrlFn answers blank for is compared as it is. Blank only for a url that is blank itself.
   matchUrl: UrlHookCall<MatchedUrl>
-  // Repaired, resolved, then cleaned. A url resolveUrlFn rejected is cleaned as published. Any
-  // string cleanUrlFn answers with is the caller's, so the answer carries no brand. A blank answer
-  // is undefined, a url dropped from the output.
+  // Repaired, resolved, then cleaned. A url resolveUrlFn rejected is cleaned as published, and a
+  // link within the page, such as `#note`, as repaired. Any string cleanUrlFn answers with is the
+  // caller's, so the answer carries no brand. A blank answer is undefined, a url dropped from the
+  // output.
   cleanUrl: UrlHookCall<string | undefined>
 }
 

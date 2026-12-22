@@ -472,7 +472,34 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
   })
 
-  it('should clean a link within the page as published', () => {
+  it('should repair a link within the page before it is cleaned', () => {
+    const value = '&#35;note'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
+    const expected = '#note-cleaned'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop the space in front of a link within the page', () => {
+    const value = ' #note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should answer a string with no missing url when passed on as a function', () => {
+    const values = ['https://example.com/feed.xml']
+    const { matchUrl } = composeUrlHooks()
+    const readKeys = <TKey>(read: (url: string) => TKey): Array<TKey> => {
+      return values.map((url) => read(url))
+    }
+    const keys: Array<MatchedUrl> = readKeys(matchUrl)
+
+    expect<Array<string>>(keys).toEqual(values)
+  })
+
+  it('should clean a link within the page without resolving it', () => {
     const value = '#note'
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
     const expected = '#note-cleaned'
@@ -767,6 +794,68 @@ describe('composeUrlHooks', () => {
       const expected = 'https://example.com/rss'
 
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a feed scheme behind a dot and a space', () => {
+      const value = '. feed://example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a feed scheme behind a dot and an encoded space', () => {
+      const value = '.%20feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add the given scheme to a scheme-relative url behind a dot and a space', () => {
+      const value = '. //example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a feed scheme with no slashes', () => {
+      const value = 'feed:example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a podcast scheme with no slashes', () => {
+      const value = 'pcast:example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should give a feed scheme with no slashes the given scheme', () => {
+      const value = 'feed:example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the port behind a feed scheme with no slashes', () => {
+      const value = 'feed:example.com:8080/rss'
+      const expected = 'https://example.com:8080/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should unwrap an escaped url behind a feed scheme', () => {
+      const value = 'feed:https%3A%2F%2Fexample.com%2Frss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a url of another scheme behind a feed scheme', () => {
+      const value = 'feed:mailto:editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
     })
 
     it('should add https to a host behind an encoded space', () => {

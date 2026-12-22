@@ -27,6 +27,7 @@ import {
   stripUrlIgnorableChars,
 } from './urls.js'
 import { decodeReferences } from './utils/references.js'
+import { feedSchemes } from './utils/schemes.js'
 
 type CallUrlHookOptions<TAnswer> = {
   call: () => TAnswer
@@ -75,9 +76,12 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 }
 
 const printableStartRegex = /^[!-~]/
-const leadingBlanksRegex = /^(?:\s|%20|%0[9ad]|%c2%a0)+/i
-// `./feed` and `../feed` are paths, where `.www.example.com` is a host behind a stray dot.
-const strayDotsRegex = /^\.+(?=[^./\\?#])/
+// What a person leaves in front of a host, in any order: a blank, a stray dot, as `./feed` and
+// `../feed` are paths, and a feed scheme with no slashes behind it, as in `feed:example.com/rss`.
+const typedLeadRegex = /* @__PURE__ */ new RegExp(
+  `^(?:\\s|%20|%0[9ad]|%c2%a0|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
+  'i',
+)
 // Behind a scheme, the mailbox of `editor@example.com` would read as the user of the host.
 const mailAddressRegex = /^[^/?#]*@/
 
@@ -217,10 +221,12 @@ const createUrlHookCalls = (hooks: UrlHooks): UrlHookCalls => {
       return
     }
 
-    // Resolved, a link within the page such as `#note` would lead away from it.
-    const resolved = repaired.startsWith('#') ? undefined : resolveRepaired(repaired, baseUrl)
-    // A url resolveUrlFn rejected, such as a `mailto:` link, is cleaned as published.
-    const answer = callCleanHook(resolved ?? url)
+    // Resolved, a link within the page such as `#note` would lead away from it. A url resolveUrlFn
+    // rejected, such as a `mailto:` link, is cleaned as published.
+    const cleanable = repaired.startsWith('#')
+      ? repaired
+      : (resolveRepaired(repaired, baseUrl) ?? url)
+    const answer = callCleanHook(cleanable)
 
     if (isBlankUrl(answer)) {
       return
@@ -240,7 +246,7 @@ const createUrlHookCalls = (hooks: UrlHooks): UrlHookCalls => {
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
 // string, resolve it against the base, then clean or match it. The resolve refuses anything but an
 // absolute http(s) url, which is then cleaned as published and matched as repaired. A link
-// within the page, such as `#note`, is cleaned as published without a resolve. Each composed hook
+// within the page, such as `#note`, is cleaned as repaired, without a resolve. Each composed hook
 // takes the url as read and runs the steps before it itself, so no caller can skip one. A hook that
 // throws counts as one that answered its input, so a throwing resolve hands on the repaired url,
 // which the guard keeps when absolute and drops when relative. A blank repair and an undefined or
@@ -254,9 +260,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     }
 
     // A blank or a dot in front hides the scheme, so `%20mailto:` would read as a host.
-    const trimmed = decodeReferences(url)
-      .replace(leadingBlanksRegex, '')
-      .replace(strayDotsRegex, '')
+    const trimmed = decodeReferences(url).replace(typedLeadRegex, '')
     // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
     // Asked for https, a caller's own repair picks the scheme of `//example.com`.
     const typed =
@@ -282,6 +286,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
 type ToRawUrl = {
   <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'raw'>): RawUrl
   <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'raw'>>): RawUrl | undefined
+  // Repeated, since a function passed on as a value takes the types of its last overload.
+  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'raw'>): RawUrl
 }
 
 // Marks a string read from input as a raw url, so it reaches the composed url hooks first.
@@ -311,6 +317,8 @@ export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL
 type ToBuiltUrl = {
   <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'built'>): BuiltUrl
   <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'built'>>): BuiltUrl | undefined
+  // Repeated, since a function passed on as a value takes the types of its last overload.
+  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'built'>): BuiltUrl
 }
 
 // Marks a url a package built from literals and checked values, never one read from input.

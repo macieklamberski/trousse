@@ -14,6 +14,7 @@ import type {
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
 import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'
+import { feedSchemes } from './utils/schemes.js'
 
 const httpSchemes = ['http:', 'https:']
 
@@ -1164,23 +1165,6 @@ export const trimUrlValues = (url: string): string => {
 
   return `${authority}${path}${query}${trimmedFragment}`
 }
-
-// Feed pseudo-schemes, replaced as in `feed://host` or unwrapped as in `feed:https://host`.
-// `feed:` is provisional in the IANA registry, the others are unregistered.
-// See: https://www.iana.org/assignments/uri-schemes/prov/feed.
-const feedSchemes = [
-  'feed:',
-  'rss:',
-  'podcast:',
-  'podcasts:',
-  'pcast:',
-  'itpc:',
-  'itms:',
-  'itms-pcast:',
-  'itms-pcasts:',
-  'itms-podcast:',
-  'itms-podcasts:',
-]
 
 export const resolveFeedScheme = (url: string, scheme: 'http' | 'https' = 'https'): string => {
   // Feed schemes start with f, r, p, or i, so anything else returns before lowercasing the whole
