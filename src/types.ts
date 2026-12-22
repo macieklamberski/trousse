@@ -41,12 +41,11 @@ export type HostPattern = {
   path?: RegExp
 }
 
-// A string is bare query or fragment text, never a url.
-export type ParamSource = URL | URLSearchParams | string
+// A string is bare query or fragment text, never a url. A URLSearchParams is refused: it has already
+// written U+FFFD over a byte that is no UTF-8, such as the `%E9` of a Latin-1 é.
+export type ParamSource = URL | string
 
-// Values decode, trim and drop empty ones by default. A URLSearchParams has already decoded its
-// text, so with `decodeValues: false` its values read as `toString()` encodes them again: pass a
-// URL or a string to read the url's own spelling.
+// Values decode, trim and drop empty ones by default.
 export type ParamOptions = {
   decodeValues?: boolean // True by default, false keeps each `%XX` and `+` as written
   trimValues?: boolean // True by default, false keeps whitespace around a value

@@ -493,7 +493,7 @@ export const encodePathSegment = (value: string): string => {
   return value.replace(pathSegmentEscapeRegex, (character) => encodeURIComponent(character))
 }
 
-type ParamPairs = Iterable<[string, string]>
+type ParamPairs = Array<[string, string]>
 
 // A query or fragment name or value decoded as a form: a `+` is a space and an escaped `%2B` a
 // plus, and an escape that is no UTF-8 stays as written, as `decodePercent` keeps it.
@@ -546,19 +546,7 @@ const readQuerySource = (
   source: ParamSource | undefined,
   options?: ParamOptions,
 ): ParamPairs | undefined => {
-  if (options?.decodeValues === false) {
-    return readPairs(source instanceof URL ? source.search : source?.toString(), '?', options)
-  }
-
-  if (source instanceof URL) {
-    return readPairs(source.search, '?', options)
-  }
-
-  if (isString(source)) {
-    return readPairs(source, '?', options)
-  }
-
-  return source
+  return readPairs(source instanceof URL ? source.search : source, '?', options)
 }
 
 // Every pair of a url's query or a query string, its name and value decoded as a form, in order.
@@ -570,19 +558,7 @@ const readFragmentSource = (
   source: ParamSource | undefined,
   options?: ParamOptions,
 ): ParamPairs | undefined => {
-  if (options?.decodeValues === false) {
-    return readPairs(source instanceof URL ? source.hash : source?.toString(), '#', options)
-  }
-
-  if (source instanceof URL) {
-    return readPairs(source.hash, '#', options)
-  }
-
-  if (isString(source)) {
-    return readPairs(source, '#', options)
-  }
-
-  return source
+  return readPairs(source instanceof URL ? source.hash : source, '#', options)
 }
 
 const readParamValues = (

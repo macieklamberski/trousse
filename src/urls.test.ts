@@ -1252,31 +1252,31 @@ describe('getQueryParam', () => {
   })
 
   it('should read a parameter by its name', () => {
-    const value = new URLSearchParams('v=dQw4w9WgXcQ')
+    const value = 'v=dQw4w9WgXcQ'
 
     expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
   })
 
   it('should read a parameter named in another case', () => {
-    const value = new URLSearchParams('V=dQw4w9WgXcQ')
+    const value = 'V=dQw4w9WgXcQ'
 
     expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
   })
 
   it('should read a camel-case name written in lowercase', () => {
-    const value = new URLSearchParams('videoid=6331')
+    const value = 'videoid=6331'
 
     expect(getQueryParam(value, 'videoId')).toBe('6331')
   })
 
   it('should return the value as written', () => {
-    const value = new URLSearchParams('ID=AbC')
+    const value = 'ID=AbC'
 
     expect(getQueryParam(value, 'id')).toBe('AbC')
   })
 
   it('should take the first of a parameter repeated across cases', () => {
-    const value = new URLSearchParams('ID=10&id=90')
+    const value = 'ID=10&id=90'
 
     expect(getQueryParam(value, 'id')).toBe('10')
   })
@@ -1300,31 +1300,31 @@ describe('getQueryParam', () => {
   })
 
   it('should trim whitespace around a value', () => {
-    const value = new URLSearchParams('v=%20dQw4w9WgXcQ%0A')
+    const value = 'v=%20dQw4w9WgXcQ%0A'
 
     expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
   })
 
   it('should read a valueless parameter as missing', () => {
-    const value = new URLSearchParams('live')
+    const value = 'live'
 
     expect(getQueryParam(value, 'live')).toBeUndefined()
   })
 
   it('should read a whitespace-only value as missing', () => {
-    const value = new URLSearchParams('v=%20')
+    const value = 'v=%20'
 
     expect(getQueryParam(value, 'v')).toBeUndefined()
   })
 
   it('should skip an empty value for the next one of the same name', () => {
-    const value = new URLSearchParams('t=&t=30')
+    const value = 't=&t=30'
 
     expect(getQueryParam(value, 't')).toBe('30')
   })
 
   it('should return undefined for a missing parameter', () => {
-    const value = new URLSearchParams('v=dQw4w9WgXcQ')
+    const value = 'v=dQw4w9WgXcQ'
 
     expect(getQueryParam(value, 'list')).toBeUndefined()
   })
@@ -1368,13 +1368,13 @@ const rawQueryCases: Array<[string, Array<string>]> = [
 
 describe('getQueryParamValues', () => {
   it('should read every value of a parameter in any case, in query order', () => {
-    const value = new URLSearchParams('q=rust&Q=wasm&limit=10')
+    const value = 'q=rust&Q=wasm&limit=10'
 
     expect(getQueryParamValues(value, 'q')).toEqual(['rust', 'wasm'])
   })
 
   it('should read a bracketed name', () => {
-    const value = new URLSearchParams('list[]=a&LIST[]=b&other=c')
+    const value = 'list[]=a&LIST[]=b&other=c'
 
     expect(getQueryParamValues(value, 'list[]')).toEqual(['a', 'b'])
   })
@@ -1425,13 +1425,13 @@ describe('getQueryParamValues', () => {
   })
 
   it('should trim each value and leave out an empty one', () => {
-    const value = new URLSearchParams('q=%20rust&q=&q=wasm%20')
+    const value = 'q=%20rust&q=&q=wasm%20'
 
     expect(getQueryParamValues(value, 'q')).toEqual(['rust', 'wasm'])
   })
 
   it('should return an empty array for a missing parameter', () => {
-    const value = new URLSearchParams('limit=10')
+    const value = 'limit=10'
 
     expect(getQueryParamValues(value, 'q')).toHaveLength(0)
   })
@@ -1464,15 +1464,6 @@ describe('getQueryParamValues', () => {
 
   it('should read bare query text with a leading ? as written with decodeValues off', () => {
     expect(getQueryParamValues('?url=a%2Bb+c', 'url', { decodeValues: false })).toEqual(['a%2Bb+c'])
-  })
-
-  it('should read a URLSearchParams source as its toString encodes it with decodeValues off', () => {
-    const value = new URLSearchParams('url=a%2bb%20c&url=100%2')
-
-    expect(getQueryParamValues(value, 'url', { decodeValues: false })).toEqual([
-      'a%2Bb+c',
-      '100%252',
-    ])
   })
 
   it('should return an empty array for an undefined source with decodeValues off', () => {
@@ -1536,7 +1527,7 @@ describe('getQueryParams', () => {
   })
 
   it('should key a name matched in another case by the name passed', () => {
-    const value = new URLSearchParams('START=90')
+    const value = 'START=90'
     const expected = { start: '90' }
 
     expect(getQueryParams(value, ['start'])).toEqual(expected)
@@ -1558,14 +1549,14 @@ describe('getQueryParams', () => {
   })
 
   it('should trim each value', () => {
-    const value = new URLSearchParams('t=%2030%20')
+    const value = 't=%2030%20'
     const expected = { t: '30' }
 
     expect(getQueryParams(value, ['t'])).toEqual(expected)
   })
 
   it('should leave out an empty value', () => {
-    const value = new URLSearchParams('live&t=30')
+    const value = 'live&t=30'
     const expected = {
       t: '30',
     }
@@ -1574,14 +1565,14 @@ describe('getQueryParams', () => {
   })
 
   it('should leave out a missing name', () => {
-    const value = new URLSearchParams('t=30')
+    const value = 't=30'
     const expected = { t: '30' }
 
     expect(getQueryParams(value, ['t', 'list'])).toEqual(expected)
   })
 
   it('should return an empty record for no names', () => {
-    const value = new URLSearchParams('t=30')
+    const value = 't=30'
 
     expect(getQueryParams(value, [])).toEqual({})
   })
@@ -1624,12 +1615,6 @@ describe('getFragmentParam', () => {
 
   it('should read bare fragment text without a hash', () => {
     expect(getFragmentParam('t=30&x=1', 't')).toBe('30')
-  })
-
-  it('should read a fragment held in search params', () => {
-    const value = new URLSearchParams('t=30')
-
-    expect(getFragmentParam(value, 't')).toBe('30')
   })
 
   it('should read a parameter named in another case', () => {
@@ -1728,12 +1713,6 @@ describe('getFragmentParamValues', () => {
     expect(getFragmentParamValues('#url= a%2Bb &url=', 'url', { decodeValues: false })).toEqual([
       'a%2Bb',
     ])
-  })
-
-  it('should read a URLSearchParams source as its toString encodes it with decodeValues off', () => {
-    const value = new URLSearchParams('url=a%2bb%20c')
-
-    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toEqual(['a%2Bb+c'])
   })
 
   it('should return an empty array for a url without a fragment with decodeValues off', () => {
@@ -6779,7 +6758,7 @@ describe('hasQueryParam', () => {
   })
 
   it('should find a parameter with a value', () => {
-    expect(hasQueryParam(new URLSearchParams('t=30'), 't')).toBe(true)
+    expect(hasQueryParam('t=30', 't')).toBe(true)
   })
 
   it('should return false for a missing parameter', () => {
