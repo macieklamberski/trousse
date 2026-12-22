@@ -129,6 +129,14 @@ describe('coerceNumber', () => {
     expect(coerceNumber('   ')).toBeUndefined()
   })
 
+  it('should return undefined for a byte order mark', () => {
+    expect(coerceNumber('\ufeff')).toBeUndefined()
+  })
+
+  it('should parse a number after a byte order mark', () => {
+    expect(coerceNumber('\ufeff42')).toBe(42)
+  })
+
   it('should return undefined for boolean', () => {
     expect(coerceNumber(true)).toBeUndefined()
   })
@@ -228,6 +236,20 @@ describe('coerceDate', () => {
     expect(coerceDate('javascript')).toBeUndefined()
   })
 
+  it('should parse a four-digit year string', () => {
+    expect(coerceDate('2024')).toEqual(new Date('2024-01-01T00:00:00Z'))
+  })
+
+  const nonYearDigitStrings: Array<string> = ['0', '1', '12', '123', '12345', '123456']
+
+  it.each(nonYearDigitStrings)('should return undefined for the digit string %s', (value) => {
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a padded digit string', () => {
+    expect(coerceDate(' 1 ')).toBeUndefined()
+  })
+
   it('should return undefined for empty and whitespace-only strings', () => {
     expect(coerceDate('')).toBeUndefined()
     expect(coerceDate('   ')).toBeUndefined()
@@ -235,6 +257,40 @@ describe('coerceDate', () => {
 
   it('should return undefined for NaN', () => {
     expect(coerceDate(Number.NaN)).toBeUndefined()
+  })
+
+  it('should return undefined for a date string printed from NaN fields', () => {
+    const value = ', NaN  NaN NaN:NaN:NaN +0200'
+
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  const offsetOnlyStrings: Array<string> = [
+    '+0200',
+    '-0700',
+    '+02:00',
+    'GMT+0200',
+    'Tue +0200',
+    'Invalid Date +0200',
+    ', undefined  undefined undefined:undefined:undefined +0200',
+  ]
+
+  it.each(offsetOnlyStrings)('should return undefined for the offset-only string %s', (value) => {
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  it('should parse an ISO date with an offset', () => {
+    const value = '2025-06-10T14:30:00+02:00'
+    const expected = new Date('2025-06-10T12:30:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
+  it('should parse an RFC 822 date string', () => {
+    const value = 'Tue, 10 Jun 2025 14:30:00 +0200'
+    const expected = new Date('2025-06-10T12:30:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
   })
 
   it('should return undefined for boolean, object, array', () => {
@@ -251,13 +307,13 @@ describe('coerceDate', () => {
 
 describe('coerceSingular', () => {
   it('should return the first element of an array', () => {
-    expect(coerceSingular([1, 2, 3])).toEqual(1)
+    expect(coerceSingular([1, 2, 3])).toBe(1)
     expect(coerceSingular(['a', 'b', 'c'])).toBe('a')
     expect(coerceSingular([{ key: 'value' }, { another: 'object' }])).toEqual({ key: 'value' })
   })
 
   it('should return the value itself when not an array', () => {
-    expect(coerceSingular(42)).toEqual(42)
+    expect(coerceSingular(42)).toBe(42)
     expect(coerceSingular('string')).toBe('string')
     expect(coerceSingular(true)).toBe(true)
     expect(coerceSingular({ key: 'value' })).toEqual({ key: 'value' })
@@ -273,7 +329,11 @@ describe('coerceSingular', () => {
   })
 
   it('should handle array-like objects correctly', () => {
-    const arrayLike = { 0: 'first', 1: 'second', length: 2 }
+    const arrayLike = {
+      0: 'first',
+      1: 'second',
+      length: 2,
+    }
 
     expect(coerceSingular(arrayLike)).toEqual(arrayLike)
   })
@@ -304,13 +364,20 @@ describe('coerceArray', () => {
   })
 
   it('should return empty array for null and undefined', () => {
-    expect(coerceArray(null)).toEqual([])
-    expect(coerceArray(undefined)).toEqual([])
+    expect(coerceArray(null)).toHaveLength(0)
+    expect(coerceArray(undefined)).toHaveLength(0)
   })
 
   it('should return empty array as-is', () => {
     const value: Array<string> = []
 
     expect(coerceArray(value)).toBe(value)
+  })
+
+  it('should return readonly array as-is', () => {
+    const value: ReadonlyArray<string> = ['a', 'b']
+    const coerced: ReadonlyArray<string> = coerceArray(value)
+
+    expect(coerced).toBe(value)
   })
 })

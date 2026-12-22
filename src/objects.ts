@@ -1,8 +1,32 @@
-import { isPresent } from './is.js'
-import type { AnyOf } from './types.js'
+import { isFunction, isPresent } from './is.js'
+import type { AnyOf, TrimOptions, TrimPredicate } from './types.js'
+import { createTrimPredicate } from './utils/trim.js'
+
+// Writes the key as an own property. Assigning to `__proto__` sets the prototype instead, which
+// drops a value that is not an object and makes an object's fields inherited.
+// See: https://tc39.es/ecma262/#sec-object.prototype.__proto__.
+export const setKey = <T extends object, K extends keyof T>(
+  object: T,
+  key: K,
+  value: T[K],
+): void => {
+  if (key === '__proto__') {
+    Object.defineProperty(object, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+
+    return
+  }
+
+  object[key] = value
+}
 
 // Keys the object does not have are skipped rather than set to undefined, so picking from a
-// value with optional fields yields only the ones actually present.
+// value with optional fields yields only the ones actually present. An inherited member, such as
+// `toString`, is not the object's own and is skipped too.
 export const pick = <T extends object, K extends keyof T>(
   object: T,
   keys: ReadonlyArray<K>,
@@ -10,8 +34,8 @@ export const pick = <T extends object, K extends keyof T>(
   const result: Partial<Pick<T, K>> = {}
 
   for (const key of keys) {
-    if (key in object) {
-      result[key] = object[key]
+    if (Object.hasOwn(object, key)) {
+      setKey(result, key, object[key])
     }
   }
 
@@ -31,13 +55,25 @@ export const omit = <T extends object, K extends keyof T>(
   return result as Omit<T, K>
 }
 
-// Drops the fields whose value fails the keep predicate, by default the null and undefined ones.
+type TrimObject = {
+  <T extends Record<string, unknown>>(object: T, options?: TrimOptions): AnyOf<T> | undefined
+  /** @deprecated Pass `{ keep }` instead. Removed in 5.0.0. */
+  <T extends Record<string, unknown>>(object: T, keep: TrimPredicate): AnyOf<T> | undefined
+}
+
+// Drops the null and undefined fields, and those whose value fails the keep predicate.
 // Returns undefined when nothing survives, and the input object itself when everything does, so
 // the fully-present case allocates nothing.
-export const trimObject = <T extends Record<string, unknown>>(
+export const trimObject: TrimObject = <T extends Record<string, unknown>>(
   object: T,
-  keep: (value: unknown) => boolean = isPresent,
+  options: TrimOptions | TrimPredicate = {},
 ): AnyOf<T> | undefined => {
+  const trimOptions = isFunction(options) ? { keep: options } : options
+
+  // With the default options the predicate is isPresent alone, which saves a closure per call.
+  const keep =
+    trimOptions.keep || trimOptions.blank ? createTrimPredicate(trimOptions, isPresent) : isPresent
+
   let hasKept = false
   let hasDropped = false
 
@@ -69,7 +105,7 @@ export const trimObject = <T extends Record<string, unknown>>(
     const value = object[key]
 
     if (keep(value)) {
-      result[key] = value
+      setKey(result, key, value)
     }
   }
 
@@ -78,6 +114,8 @@ export const trimObject = <T extends Record<string, unknown>>(
 
 // A map only ever sees the keys that were put into it, so a lookup for a name that lives on the
 // object prototype, `constructor` or `toString`, misses instead of resolving up the chain.
+// Pure, so a bundler drops a top-level table built with it that nothing reads.
+/* @__NO_SIDE_EFFECTS__ */
 export const toMap = <V>(record: Record<string, V>): Map<string, V> => {
   return new Map(Object.entries(record))
 }

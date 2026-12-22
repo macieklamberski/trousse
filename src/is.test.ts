@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test'
 import {
   isBoolean,
+  isFiniteNumber,
   isFunction,
+  isInteger,
   isNonEmptyString,
   isNullish,
   isNumber,
@@ -9,6 +11,7 @@ import {
   isPlainObject,
   isPresent,
   isString,
+  isThenable,
   isValidDate,
 } from './is.js'
 
@@ -61,6 +64,54 @@ describe('isNumber', () => {
   })
 })
 
+describe('isInteger', () => {
+  it('should return true for an integer', () => {
+    expect(isInteger(42)).toBe(true)
+  })
+
+  it('should return true for a float with no fraction', () => {
+    expect(isInteger(5.0)).toBe(true)
+  })
+
+  it('should return false for a float', () => {
+    expect(isInteger(1.5)).toBe(false)
+  })
+
+  it('should return false for NaN', () => {
+    expect(isInteger(Number.NaN)).toBe(false)
+  })
+
+  it('should return false for Infinity', () => {
+    expect(isInteger(Number.POSITIVE_INFINITY)).toBe(false)
+  })
+
+  it('should return false for a numeric string', () => {
+    expect(isInteger('42')).toBe(false)
+  })
+})
+
+describe('isFiniteNumber', () => {
+  it('should return true for an integer', () => {
+    expect(isFiniteNumber(42)).toBe(true)
+  })
+
+  it('should return true for a float', () => {
+    expect(isFiniteNumber(1.5)).toBe(true)
+  })
+
+  it('should return false for NaN', () => {
+    expect(isFiniteNumber(Number.NaN)).toBe(false)
+  })
+
+  it('should return false for Infinity', () => {
+    expect(isFiniteNumber(Number.NEGATIVE_INFINITY)).toBe(false)
+  })
+
+  it('should return false for a numeric string', () => {
+    expect(isFiniteNumber('42')).toBe(false)
+  })
+})
+
 describe('isBoolean', () => {
   it('should return true for booleans', () => {
     expect(isBoolean(true)).toBe(true)
@@ -100,6 +151,46 @@ describe('isFunction', () => {
     expect(isFunction('function')).toBe(false)
     expect(isFunction(null)).toBe(false)
     expect(isFunction(undefined)).toBe(false)
+  })
+
+  it('should narrow an unknown value to a function that can be called', () => {
+    const call = (value: unknown): unknown => {
+      if (!isFunction(value)) {
+        return
+      }
+
+      return value('feed')
+    }
+    const length = (name: string): number => {
+      return name.length
+    }
+
+    expect(call(length)).toBe(4)
+  })
+
+  it('should narrow an object property to a function that can be called', () => {
+    const call = (value: object): unknown => {
+      if (!('type' in value) || !isFunction(value.type)) {
+        return
+      }
+
+      return value.type('feed')
+    }
+    const element = { type: (name: string) => name.length }
+
+    expect(call(element)).toBe(4)
+  })
+
+  it('should keep the signature of a function member in a union', () => {
+    const read = (value: string | ((name: string) => number)): number => {
+      return isFunction(value) ? value('feed') : value.length
+    }
+    const length = (name: string): number => {
+      return name.length * 2
+    }
+
+    expect(read(length)).toBe(8)
+    expect(read('feedsmith')).toBe(9)
   })
 })
 
@@ -292,6 +383,38 @@ describe('isPlainObject', () => {
   })
 })
 
+describe('isThenable', () => {
+  it('should return true for a promise', () => {
+    const value = Promise.resolve('https://example.com/feed.xml')
+
+    expect(isThenable(value)).toBe(true)
+  })
+
+  it('should return true for an object with a then method', () => {
+    // biome-ignore lint/suspicious/noThenProperty: A non-native promise is the input under test.
+    const value = { then: () => {} }
+
+    expect(isThenable(value)).toBe(true)
+  })
+
+  it('should return false for an object whose then is not a function', () => {
+    // biome-ignore lint/suspicious/noThenProperty: An object with a non-callable then is the input under test.
+    const value = { then: 'https://example.com/feed.xml' }
+
+    expect(isThenable(value)).toBe(false)
+  })
+
+  it('should return false for an object without then', () => {
+    const value = { url: 'https://example.com/feed.xml' }
+
+    expect(isThenable(value)).toBe(false)
+  })
+
+  it('should return false for null', () => {
+    expect(isThenable(null)).toBe(false)
+  })
+})
+
 describe('isNonEmptyString', () => {
   it('should return true for non-empty strings', () => {
     expect(isNonEmptyString('hello')).toBe(true)
@@ -312,8 +435,9 @@ describe('isNonEmptyString', () => {
     expect(isNonEmptyString('\u00a0x')).toBe(true)
   })
 
-  it('should return true for BOM-only string, which is not Unicode White_Space', () => {
-    expect(isNonEmptyString('\ufeff')).toBe(true)
+  it('should return true for text next to a byte order mark', () => {
+    expect(isNonEmptyString('\ufeffx')).toBe(true)
+    expect(isNonEmptyString('x\ufeff')).toBe(true)
   })
 
   it('should handle edge cases', () => {
@@ -335,6 +459,14 @@ describe('isNonEmptyString', () => {
     expect(isNonEmptyString('\u0085')).toBe(false)
     expect(isNonEmptyString('\u00a0\u2028\u3000')).toBe(false)
     expect(isNonEmptyString(' ')).toBe(false)
+  })
+
+  it('should return false for a byte order mark alone', () => {
+    expect(isNonEmptyString('\ufeff')).toBe(false)
+  })
+
+  it('should return false for a byte order mark mixed with whitespace', () => {
+    expect(isNonEmptyString('\ufeff \t\u00a0')).toBe(false)
   })
 
   it('should return false for number', () => {

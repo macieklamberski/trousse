@@ -1,10 +1,31 @@
 import { decodeHTMLStrict } from 'entities'
-import { endsWithAnyOf, isAnyOf } from './matching.js'
-import type { NormalizeOptions } from './types.js'
+import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
+import { isRegion } from './locales.js'
+import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
+import { setKey } from './objects.js'
+import type { RepairUrlFn, ResolveUrlFn } from './types/hooks.js'
+import type {
+  HostPattern,
+  NormalizeOptions,
+  Nullish,
+  ParamOptions,
+  ParamSource,
+  Pattern,
+  RegistrableDomainOptions,
+} from './types.js'
+import { stripBlankEdges } from './utils/blank.js'
 
-const httpProtocols = ['http:', 'https:']
+const httpSchemes = ['http:', 'https:']
 
-export const parseUrl = (value: string | URL, base?: string | URL): URL | undefined => {
+// A base for parsing a relative url: `.invalid` never resolves, so no host list can match it.
+// See: https://www.rfc-editor.org/rfc/rfc6761#section-6.4.
+export const placeholderBaseUrl = 'https://placeholder.invalid'
+
+export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL | undefined => {
+  if (isNullish(value)) {
+    return
+  }
+
   if (value instanceof URL && base === undefined) {
     return value
   }
@@ -12,20 +33,38 @@ export const parseUrl = (value: string | URL, base?: string | URL): URL | undefi
   // URL.parse returns null for invalid input, which skips the cost of a thrown error. Node 18 and
   // 20 lack it, so the constructor stays as the fallback.
   if (URL.parse) {
+    // biome-ignore lint/plugin/useParseUrl: This is parseUrl.
     return URL.parse(value, base) ?? undefined
   }
 
+  // biome-ignore lint/plugin/useParseUrl: This is parseUrl.
   try {
+    // biome-ignore lint/plugin/noBareNewUrl: This is parseUrl.
     return new URL(value, base)
   } catch {}
 }
 
 export const getPathSegments = (value: string | URL): Array<string> => {
+  // biome-ignore lint/plugin/useGetPathSegments: This is getPathSegments.
   return parseUrl(value)?.pathname.split('/').filter(Boolean) ?? []
 }
 
+// The origin a url can be rebuilt on. A url with no host, such as `javascript:/@user/123`, or with
+// a scheme the URL standard does not know, has an opaque origin, which serializes as `null`.
+export const getOrigin = (value: Nullish<string | URL>): string | undefined => {
+  // biome-ignore lint/plugin/useGetOrigin: This is getOrigin.
+  const origin = parseUrl(value)?.origin
+
+  if (!origin || origin === 'null') {
+    return
+  }
+
+  return origin
+}
+
 // A fully qualified `example.com.` ends in a dot that no domain pattern carries.
-const getHostname = (url: string | URL): string | undefined => {
+// See: https://www.rfc-editor.org/rfc/rfc1034#section-3.1.
+export const getHostname = (url: string | URL): string | undefined => {
   const hostname = parseUrl(url)?.hostname
 
   if (!hostname) {
@@ -37,31 +76,102 @@ const getHostname = (url: string | URL): string | undefined => {
 
 const nonAsciiRegex = /[\u0080-\uffff]/
 
-// URL.hostname holds an internationalized domain in punycode, so a domain pattern written in
-// Unicode, like `bücher.de`, goes through the same conversion before it is compared.
-const toAsciiDomain = (domain: string): string => {
-  if (!nonAsciiRegex.test(domain)) {
-    return domain
+// A domain pattern is read the way getHostname reads a hostname: trimmed, without the trailing dot
+// of `example.com.`, and in punycode, as URL.hostname holds a Unicode domain like `bücher.de`.
+// See: https://url.spec.whatwg.org/#concept-domain-to-ascii.
+const normalizeDomain = (domain: string): string => {
+  const trimmed = domain.trim()
+  const bare = trimmed.endsWith('.') ? trimmed.slice(0, -1).trimEnd() : trimmed
+
+  if (!nonAsciiRegex.test(bare)) {
+    return bare
   }
 
-  return parseUrl(`http://${domain}`)?.hostname ?? domain
+  return parseUrl(`http://${bare}`)?.hostname ?? bare
 }
 
-export const isHostOf = (url: string | URL, hosts: string | ReadonlyArray<string>): boolean => {
+// A DNS name holds at most 127 labels, so it has at most 126 parents.
+// See: https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.4.
+const maxParentDomains = 126
+
+// The domains a hostname is a strict subdomain of, longest first: `b.example.com` and
+// `example.com` for `a.b.example.com`. Only the shortest 126 are kept, so a crafted host of
+// thousands of labels costs one pass, not one pass per label.
+const getParentDomains = (hostname: string): Array<string> => {
+  const dots: Array<number> = []
+
+  for (let index = hostname.indexOf('.'); index !== -1; index = hostname.indexOf('.', index + 1)) {
+    dots.push(index)
+  }
+
+  return dots.slice(-maxParentDomains).map((index) => hostname.slice(index + 1))
+}
+
+const keepValue = (value: string): string => value
+
+const lowerDomainCacheLimit = 1000
+const lowerDomainCache = new Map<string, string>()
+
+// A domain pattern as isHostOf, isSubdomainOf and getSubdomain compare it, normalized and
+// lowercased once per distinct pattern. The cache empties when full, so patterns built per call
+// cannot grow it.
+const toLowerDomain = (domain: string): string => {
+  let lowerDomain = lowerDomainCache.get(domain)
+
+  if (lowerDomain === undefined) {
+    lowerDomain = normalizeDomain(domain).toLowerCase()
+
+    if (lowerDomainCache.size >= lowerDomainCacheLimit) {
+      lowerDomainCache.clear()
+    }
+
+    lowerDomainCache.set(domain, lowerDomain)
+  }
+
+  return lowerDomain
+}
+
+// Whether the hostname ends in `.${domain}`, both lowercased by the caller. An empty domain leaves
+// only the dot.
+const endsWithDomain = (lowerHostname: string, lowerDomain: string): boolean => {
+  return lowerHostname.at(-lowerDomain.length - 1) === '.' && lowerHostname.endsWith(lowerDomain)
+}
+
+// A RegExp entry is tested against the whole hostname, as isAnyOf tests it, so anchor it to match
+// whole domains: `/^blogspot\.(?:com|[a-z]{2})$/` for `blogspot.com` and `blogspot.de`.
+export const isHostOf = (url: string | URL, hosts: Pattern | ReadonlyArray<Pattern>): boolean => {
   const hostname = getHostname(url)
 
   if (!hostname) {
     return false
   }
 
-  const list = typeof hosts === 'string' ? [hosts] : hosts
+  // The hostname is lowercased once for the whole list, which isAnyOf would repeat for every entry,
+  // so a string entry is lowercased here and compared through a parser that keeps both as they are.
+  const lowerHostname = hostname.toLowerCase()
 
-  return isAnyOf(hostname, list.map(toAsciiDomain))
+  for (const host of toPatternList(hosts)) {
+    if (host instanceof RegExp) {
+      if (isAnyOf(hostname, host)) {
+        return true
+      }
+
+      continue
+    }
+
+    if (isAnyOf(lowerHostname, toLowerDomain(host), keepValue)) {
+      return true
+    }
+  }
+
+  return false
 }
 
+// A RegExp entry is tested against each parent domain of the hostname, so `/^blogspot\.[a-z]{2}$/`
+// matches `alice.blogspot.de` and not `blogspot.de` itself.
 export const isSubdomainOf = (
   url: string | URL,
-  domains: string | ReadonlyArray<string>,
+  domains: Pattern | ReadonlyArray<Pattern>,
 ): boolean => {
   const hostname = getHostname(url)
 
@@ -69,37 +179,118 @@ export const isSubdomainOf = (
     return false
   }
 
-  const list = typeof domains === 'string' ? [domains] : domains
+  const lowerHostname = hostname.toLowerCase()
+  const patterns: Array<RegExp> = []
 
-  return endsWithAnyOf(
-    hostname,
-    list.map((domain) => `.${toAsciiDomain(domain)}`),
-  )
-}
+  for (const domain of toPatternList(domains)) {
+    if (domain instanceof RegExp) {
+      patterns.push(domain)
+      continue
+    }
 
-export const isHttpUrl = (url: string | URL): boolean => {
-  const protocol = parseUrl(url)?.protocol
+    if (endsWithDomain(lowerHostname, toLowerDomain(domain))) {
+      return true
+    }
+  }
 
-  if (!protocol) {
+  if (patterns.length === 0) {
     return false
   }
 
-  return httpProtocols.includes(protocol)
+  return getParentDomains(hostname).some((parent) => isAnyOf(parent, patterns))
+}
+
+// See: https://fetch.spec.whatwg.org/#http-scheme.
+export const isHttpUrl = (url: string | URL): boolean => {
+  const scheme = parseUrl(url)?.protocol
+
+  if (!scheme) {
+    return false
+  }
+
+  return httpSchemes.includes(scheme)
+}
+
+export const parseHttpUrl = (
+  value: Nullish<string | URL>,
+  base?: string | URL,
+): URL | undefined => {
+  const url = parseUrl(value, base)
+
+  if (!url || !httpSchemes.includes(url.protocol)) {
+    return
+  }
+
+  return url
 }
 
 export const isHostOrSubdomainOf = (
   url: string | URL,
-  domains: string | ReadonlyArray<string>,
+  domains: Pattern | ReadonlyArray<Pattern>,
 ): boolean => {
   return isHostOf(url, domains) || isSubdomainOf(url, domains)
 }
 
+// Whether a url sits on one of the patterns' hosts, on a path its pattern allows. The host is
+// parsed, so a host named in another url's query or path never matches. A url with no host of its
+// own, such as a path, reads against a placeholder host no pattern names.
+export const matchesHostPattern = (
+  value: string,
+  patterns: ReadonlyArray<HostPattern>,
+): boolean => {
+  const url = parseUrl(value, placeholderBaseUrl)
+
+  if (!url) {
+    return false
+  }
+
+  return patterns.some((pattern) => {
+    // search ignores lastIndex, so a global or sticky path regex matches every url alike.
+    return (
+      isHostOrSubdomainOf(url, pattern.host) &&
+      (!pattern.path || url.pathname.search(pattern.path) !== -1)
+    )
+  })
+}
+
+// A browser trims C0 controls and spaces from both ends, so \x01javascript: runs. Inside the
+// url it drops only tabs and newlines: java\tscript: runs, java script: is a relative path.
+// See: https://url.spec.whatwg.org/#concept-basic-url-parser.
+const c0ControlOrSpaceClass = '[\\x00-\\x20]+' // C0 controls and space
+
+// The lookbehind starts the trailing match only at the head of a run, so a long run of inner
+// spaces is read once.
+const urlEdgeCharsRegex = new RegExp(
+  `^${c0ControlOrSpaceClass}|(?<![\\x00-\\x20])${c0ControlOrSpaceClass}$`,
+  'g',
+)
+const urlTabOrNewlineRegex = /[\t\n\r]/g
+
+// The url as a browser reads its scheme, for testing it against a scheme regex.
+export const stripUrlIgnorableChars = (url: string): string => {
+  return url.replace(urlEdgeCharsRegex, '').replace(urlTabOrNewlineRegex, '')
+}
+
+const javascriptSchemeRegex = /^javascript:/i
+
+const deadHrefs = ['', '#']
+
+// An empty, bare # or javascript: href looks clickable and goes nowhere. Both tests read the href
+// as a browser does, so `\x01#` is a bare # and a lone NBSP is a relative path.
+export const isDeadHref = (href: string): boolean => {
+  const read = stripUrlIgnorableChars(href)
+
+  return deadHrefs.includes(read) || javascriptSchemeRegex.test(read)
+}
+
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
 // `alice.podbean.com`, `a.b` for `a.b.example.com`. A URL of another scheme keeps the case of its
-// hostname, so it is lowercased here, as `isSubdomainOf` compares.
+// hostname, so it is lowercased here, as `isSubdomainOf` compares. Entries are tried in list order.
+// A RegExp entry that matches several parent domains takes the longest, so
+// `/^(?:blog\.)?example\.com$/` reads `alice` from `alice.blog.example.com`, not `alice.blog`.
 export const getSubdomain = (
   url: string | URL,
-  domains: string | ReadonlyArray<string>,
+  domains: Pattern | ReadonlyArray<Pattern>,
 ): string | undefined => {
   const hostname = getHostname(url)?.toLowerCase()
 
@@ -107,27 +298,494 @@ export const getSubdomain = (
     return
   }
 
-  const list = typeof domains === 'string' ? [domains] : domains
+  let parents: Array<string> | undefined
 
-  for (const domain of list) {
-    const suffix = `.${toAsciiDomain(domain).toLowerCase()}`
+  for (const domain of toPatternList(domains)) {
+    if (isString(domain)) {
+      const name = toLowerDomain(domain)
 
-    if (hostname.endsWith(suffix) && hostname.length > suffix.length) {
-      return hostname.slice(0, -suffix.length)
+      // An empty entry names no domain, so `example.com..` yields no label.
+      if (name && endsWithDomain(hostname, name)) {
+        return hostname.slice(0, -name.length - 1)
+      }
+
+      continue
+    }
+
+    if (!parents) {
+      parents = getParentDomains(hostname)
+    }
+
+    const parent = parents.find((candidate) => isAnyOf(candidate, domain))
+
+    if (parent) {
+      return hostname.slice(0, -parent.length - 1)
     }
   }
 }
 
 // A path segment arrives percent-encoded, unlike a query value, which `searchParams` decodes. A
 // malformed escape such as `%E0` returns undefined, so `decodeSegment(value) ?? value` keeps it.
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-2.1.
 export const decodeSegment = (segment: string | undefined): string | undefined => {
   if (segment === undefined) {
     return
   }
 
   try {
+    // biome-ignore lint/plugin/useDecodePercent: A malformed escape returns undefined here, where decodePercent keeps it.
     return decodeURIComponent(segment)
   } catch {}
+}
+
+const escapeRunRegex = /(?:%[0-9A-Fa-f]{2})+/g
+
+// The byte count of the UTF-8 sequence a lead byte starts, or 0 for a byte no sequence starts with.
+// See: https://www.rfc-editor.org/rfc/rfc3629#section-4.
+export const getSequenceLength = (byte: number): number => {
+  if (byte < 0x80) {
+    return 1
+  }
+
+  if (byte >= 0xc2 && byte < 0xe0) {
+    return 2
+  }
+
+  if (byte >= 0xe0 && byte < 0xf0) {
+    return 3
+  }
+
+  if (byte >= 0xf0 && byte < 0xf5) {
+    return 4
+  }
+
+  return 0
+}
+
+const decodeEscapeRun = (run: string): string => {
+  try {
+    // biome-ignore lint/plugin/useDecodePercent: This is part of decodePercent.
+    return decodeURIComponent(run)
+  } catch {}
+
+  const count = run.length / 3
+  let decoded = ''
+  let index = 0
+
+  while (index < count) {
+    const start = index * 3
+    const length = getSequenceLength(Number.parseInt(run.slice(start + 1, start + 3), 16))
+
+    if (length && index + length <= count) {
+      try {
+        // biome-ignore lint/plugin/useDecodePercent: This is part of decodePercent.
+        decoded += decodeURIComponent(run.slice(start, start + length * 3))
+        index += length
+        continue
+      } catch {}
+    }
+
+    decoded += run.slice(start, start + 3)
+    index += 1
+  }
+
+  return decoded
+}
+
+// Decodes every escape that forms valid UTF-8 and keeps the rest as written, where
+// `decodeURIComponent` throws and `URLSearchParams` writes U+FFFD. A `%` without two hex digits, or
+// a byte of a legacy charset such as `%E9` for é in Latin-1, stays, so the url keeps its bytes.
+export const decodePercent = (value: string): string => {
+  if (!value.includes('%')) {
+    return value
+  }
+
+  return value.replace(escapeRunRegex, decodeEscapeRun)
+}
+
+// The escape of a character below U+0100 as one byte, as `%09` for a tab or `%2A` for `*`.
+export const toPercentEscape = (character: string): string => {
+  return `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
+}
+
+const decodePathSegment = (segment: string): string => {
+  return decodePercent(segment).replaceAll('%', '%25').replaceAll('/', '%2F')
+}
+
+// A path decoded segment by segment, so `%40` and `@` compare equal. A decoded `%` and `/` are
+// written back as `%25` and `%2F`, so `%252F` stays apart from `%2F` and no segment splits.
+export const decodePath = (path: string): string => {
+  if (!path.includes('%')) {
+    return path
+  }
+
+  return path.split('/').map(decodePathSegment).join('/')
+}
+
+// Decode base64 into the raw binary string (one character per byte). `atob` drops whitespace, so a
+// space a feed left in the value is skipped. A caller reading the value from a query keeps a raw
+// `+` as written, since a form decoder turns it into a space this cannot tell from whitespace.
+export const decodeBase64Binary = (value: string): string | undefined => {
+  try {
+    // biome-ignore lint/plugin/useDecodeBase64: This is decodeBase64Binary.
+    return atob(value)
+  } catch {}
+}
+
+const utf8Decoder = /* @__PURE__ */ new TextDecoder('utf-8', { fatal: true })
+
+// Whether a binary string, one character per byte as `atob` returns it, holds valid UTF-8. A
+// target that has to be UTF-8 text, such as a feed url, can refuse bytes `decodeBase64` would
+// keep as `%XX` for a legacy charset.
+export const isUtf8Binary = (binary: string): boolean => {
+  try {
+    utf8Decoder.decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)))
+
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Each byte goes through `decodePercent` as an escape, so a UTF-8 sequence decodes and a byte of a
+// legacy charset stays as `%XX`, where `TextDecoder` would write U+FFFD.
+export const decodeBase64 = (value: string): string | undefined => {
+  const binary = decodeBase64Binary(value)
+
+  if (binary === undefined) {
+    return
+  }
+
+  let encoded = ''
+
+  for (let index = 0; index < binary.length; index++) {
+    const byte = binary.charCodeAt(index)
+
+    if (byte < 0x80 && !binary.startsWith('%', index)) {
+      encoded += binary[index]
+      continue
+    }
+
+    encoded += toPercentEscape(binary[index])
+  }
+
+  return decodePercent(encoded)
+}
+
+const toBase64 = (base64Url: string): string => {
+  return base64Url.replaceAll('-', '+').replaceAll('_', '/')
+}
+
+export const decodeBase64Url = (value: string): string | undefined => {
+  return decodeBase64(toBase64(value))
+}
+
+export const decodeBase64UrlBinary = (value: string): string | undefined => {
+  return decodeBase64Binary(toBase64(value))
+}
+
+const pathSegmentEscapeRegex = /[/?#\\\s]/g
+
+// A decoded value written into a url path stays one segment. Only the characters that would open
+// a new segment, a query or a fragment, and whitespace are escaped, so an `@`, `=`, `:` or `%` the
+// value holds reads as written. A url parser reads `\` as `/` in an http path, so it is escaped.
+export const encodePathSegment = (value: string): string => {
+  return value.replace(pathSegmentEscapeRegex, (character) => encodeURIComponent(character))
+}
+
+type ParamPairs = Iterable<[string, string]>
+
+// A query or fragment name or value decoded as a form: a `+` is a space and an escaped `%2B` a
+// plus, and an escape that is no UTF-8 stays as written, as `decodePercent` keeps it.
+export const decodeFormPart = (part: string): string => {
+  return decodePercent(part.replaceAll('+', ' '))
+}
+
+// URLSearchParams drops a `?` opening its text, so `page??utm_source=x` reads `utm_source` once
+// the url's own `?` is gone, and `#?a=1` reads `a` once the `#` is.
+const dropOpeningQuestionMark = (text: string): string => {
+  return text.startsWith('?') ? text.slice(1) : text
+}
+
+const readPairs = (
+  text: string | undefined,
+  prefix: string,
+  options?: ParamOptions,
+): Array<[string, string]> | undefined => {
+  if (text === undefined) {
+    return
+  }
+
+  const pairs: Array<[string, string]> = []
+  const unprefixed = text.startsWith(prefix) ? text.slice(1) : text
+  const body = dropOpeningQuestionMark(unprefixed)
+
+  for (const pair of body.split('&')) {
+    if (!pair) {
+      continue
+    }
+
+    const separator = pair.indexOf('=')
+
+    // A valueless flag such as `?live` reads as an empty value, as URLSearchParams reads it.
+    if (separator === -1) {
+      pairs.push([decodeFormPart(pair), ''])
+      continue
+    }
+
+    const name = decodeFormPart(pair.slice(0, separator))
+    const value = pair.slice(separator + 1)
+
+    pairs.push([name, options?.decodeValues === false ? value : decodeFormPart(value)])
+  }
+
+  return pairs
+}
+
+const readQuerySource = (
+  source: ParamSource | undefined,
+  options?: ParamOptions,
+): ParamPairs | undefined => {
+  if (options?.decodeValues === false) {
+    return readPairs(source instanceof URL ? source.search : source?.toString(), '?', options)
+  }
+
+  if (source instanceof URL) {
+    return readPairs(source.search, '?', options)
+  }
+
+  if (isString(source)) {
+    return readPairs(source, '?', options)
+  }
+
+  return source
+}
+
+// Every pair of a url's query or a query string, its name and value decoded as a form, in order.
+export const getQueryPairs = (source: string | URL): Array<[string, string]> => {
+  return readPairs(source instanceof URL ? source.search : source, '?') ?? []
+}
+
+const readFragmentSource = (
+  source: ParamSource | undefined,
+  options?: ParamOptions,
+): ParamPairs | undefined => {
+  if (options?.decodeValues === false) {
+    return readPairs(source instanceof URL ? source.hash : source?.toString(), '#', options)
+  }
+
+  if (source instanceof URL) {
+    return readPairs(source.hash, '#', options)
+  }
+
+  if (isString(source)) {
+    return readPairs(source, '#', options)
+  }
+
+  return source
+}
+
+const readParamValues = (
+  params: ParamPairs | undefined,
+  name: string,
+  options?: ParamOptions,
+): Array<string> => {
+  const values: Array<string> = []
+
+  if (!params) {
+    return values
+  }
+
+  const lowercaseName = name.toLowerCase()
+
+  for (const [key, value] of params) {
+    // biome-ignore lint/plugin/useAnyOfOrSameText: The name is folded once before the loop, and isAnyOf would fold and trim both sides per pair.
+    if (key.toLowerCase() !== lowercaseName) {
+      continue
+    }
+
+    const read = options?.trimValues === false ? value : value.trim()
+
+    // An empty value reads as missing by default, so a `??` fallback moves on to its next source.
+    if (read || options?.preserveEmptyValues) {
+      values.push(read)
+    }
+  }
+
+  return values
+}
+
+const hasParam = (params: ParamPairs | undefined, name: string): boolean => {
+  if (!params) {
+    return false
+  }
+
+  const lowercaseName = name.toLowerCase()
+
+  for (const [key] of params) {
+    // biome-ignore lint/plugin/useAnyOfOrSameText: The name is folded once before the loop, and isAnyOf would fold and trim both sides per pair.
+    if (key.toLowerCase() === lowercaseName) {
+      return true
+    }
+  }
+
+  return false
+}
+
+const readParams = (
+  params: ParamPairs | undefined,
+  names: ReadonlyArray<string>,
+  options?: ParamOptions,
+): Record<string, string> => {
+  const picked: Record<string, string> = {}
+
+  for (const name of names) {
+    const value = readParamValues(params, name, options)[0]
+
+    if (value !== undefined) {
+      setKey(picked, name, value)
+    }
+  }
+
+  return picked
+}
+
+// Whether a query parameter whose name matches in any case is present, valueless or not, as a
+// flag such as `?live` is read. A string source is bare query text, never a url: pass a url as `URL`.
+export const hasQueryParam = (source: ParamSource | undefined, name: string): boolean => {
+  return hasParam(readQuerySource(source), name)
+}
+
+// Every value of a query parameter whose name matches in any case, `?V=` for `v`, in query order,
+// each trimmed, with an empty one left out. A string source is bare query text, never a url: pass
+// a url as `URL`.
+export const getQueryParamValues = (
+  source: ParamSource | undefined,
+  name: string,
+  options?: ParamOptions,
+): Array<string> => {
+  return readParamValues(readQuerySource(source, options), name, options)
+}
+
+// The first non-empty value of a query parameter whose name matches in any case, trimmed. A
+// valueless flag such as `?live` reads as missing: test it with `hasQueryParam`. A string source
+// is bare query text, never a url: pass a url as `URL`.
+export const getQueryParam = (
+  source: ParamSource | undefined,
+  name: string,
+  options?: ParamOptions,
+): string | undefined => {
+  return getQueryParamValues(source, name, options)[0]
+}
+
+// The first value of each named query parameter present, matched in any case and keyed by the
+// name as passed. A string source is bare query text, never a url: pass a url as `URL`.
+export const getQueryParams = (
+  source: ParamSource | undefined,
+  names: ReadonlyArray<string>,
+  options?: ParamOptions,
+): Record<string, string> => {
+  return readParams(readQuerySource(source, options), names, options)
+}
+
+// Whether a fragment parameter is present, read as `hasQueryParam` reads a query. A string source
+// is bare fragment text, with or without its `#`, never a url.
+export const hasFragmentParam = (source: ParamSource | undefined, name: string): boolean => {
+  return hasParam(readFragmentSource(source), name)
+}
+
+// Every value of a fragment parameter, `#t=30&t=60`, read as `getQueryParamValues` reads a query.
+// A string source is bare fragment text, with or without its `#`, never a url.
+export const getFragmentParamValues = (
+  source: ParamSource | undefined,
+  name: string,
+  options?: ParamOptions,
+): Array<string> => {
+  return readParamValues(readFragmentSource(source, options), name, options)
+}
+
+// The first value of a fragment parameter, read as `getQueryParam` reads a query. A string
+// source is bare fragment text, with or without its `#`, never a url.
+export const getFragmentParam = (
+  source: ParamSource | undefined,
+  name: string,
+  options?: ParamOptions,
+): string | undefined => {
+  return getFragmentParamValues(source, name, options)[0]
+}
+
+// The first value of each named fragment parameter, read as `getQueryParams` reads a query. A
+// string source is bare fragment text, with or without its `#`, never a url.
+export const getFragmentParams = (
+  source: ParamSource | undefined,
+  names: ReadonlyArray<string>,
+  options?: ParamOptions,
+): Record<string, string> => {
+  return readParams(readFragmentSource(source, options), names, options)
+}
+
+const queryPartEscapeRegex = /[&#%+\s]/g
+
+// A value of `true` writes the name alone, a flag such as `?xml` that `hasQueryParam` reads.
+type QueryValue = string | number | true
+
+const composePairs = (params: Record<string, QueryValue> | undefined): string => {
+  const escapePart = (part: string) => {
+    return part.replace(queryPartEscapeRegex, (character) => encodeURIComponent(character))
+  }
+  const pairs: Array<string> = []
+
+  for (const [name, value] of Object.entries(params ?? {})) {
+    if (value === true) {
+      pairs.push(escapePart(name))
+      continue
+    }
+
+    const text = String(value)
+
+    if (!text) {
+      continue
+    }
+
+    pairs.push(`${escapePart(name)}=${escapePart(text)}`)
+  }
+
+  return pairs.join('&')
+}
+
+// Name and value pairs joined into a query ready to append, or an empty string for none. A pair
+// with an empty value is left out, and one valued `true` is written as the name alone. Query readers hand back a decoded value, so a `%` or `+` it
+// holds is escaped again, along with what would end a pair or the query and whitespace. An `@`
+// stays as written.
+export const composeQuery = (params?: Record<string, QueryValue>): string => {
+  const pairs = composePairs(params)
+
+  return pairs ? `?${pairs}` : ''
+}
+
+// The pairs of `composeQuery`, escaped the same way, joined into a fragment ready to append.
+export const composeFragment = (params?: Record<string, QueryValue>): string => {
+  const pairs = composePairs(params)
+
+  return pairs ? `#${pairs}` : ''
+}
+
+// The url's query with only the pairs whose name the predicate keeps, ready to append, or an empty
+// string for none. Each pair stays as written, so a repeated name and a bracketed one such as
+// `size[w]` come back unchanged.
+export const filterQuery = (url: URL, isKept: (name: string) => boolean): string => {
+  const pairs = url.search
+    .slice(1)
+    .split('&')
+    .filter((pair, index) => {
+      const named = index === 0 ? dropOpeningQuestionMark(pair) : pair
+      const separator = named.indexOf('=')
+      const name = decodeFormPart(separator === -1 ? named : named.slice(0, separator))
+
+      return !!name && isKept(name)
+    })
+
+  return pairs.length > 0 ? `?${pairs.join('&')}` : ''
 }
 
 // Keyed by the array itself, so an array changed after its first use keeps its old set.
@@ -148,24 +806,43 @@ const ipv4Regex = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/
 
 // IPv6 addresses have 2-7 colons with hex segments. This is intentionally loose - URL constructor
 // validates the actual format, this just filters obvious non-IPv6 strings like single-label
-// hostnames.
-const ipv6Regex = /^([0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}$/i
+// hostnames. URL.hostname wraps the address in brackets, so either bracket is optional.
+const ipv6Regex = /^\[?([0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?$/i
 
-const wwwPrefixRegex = /^www\./
-const ipv6BracketsRegex = /^\[|\]$/g
+const wwwPrefixRegex = /^(?:www\.)+(?=.*\.)/
+// Dot-separated labels of 1 to 63 letters, digits, `_` and `-`, with one optional final dot.
+const hostnameRegex = /^[a-z0-9_-]{1,63}(?:\.[a-z0-9_-]{1,63})*\.?$/i
+// A dot, a letter, then up to five letters or digits: `.xml` and `.ashx`, not the `.0` of `/rss/2.0`.
+const fileExtensionRegex = /\.[a-z][a-z0-9]{0,5}$/i
 
-// Characters that are safe in URL path segments and don't need percent encoding.
-const safePathCharsRegex = /[a-zA-Z0-9._~!$&'()*+,;=:@-]/
-const httpsLetterRegex = /s/i
-const protocolPrefixRegex = /^https?:\/\//
+// Only an unreserved character means the same encoded and literal. A reserved one like `+` or `,`
+// can carry meaning to the server once decoded.
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.2.
+const unreservedCharsRegex = /[a-zA-Z0-9._~-]/
+const schemePrefixRegex = /^https?:\/\//
 const percentEscapeOrLettersRegex = /%[0-9A-Fa-f]{2}|[A-Z]+/g
 const plusRegex = /\+/g
-const httpProtocolRegex = /^http:\/\//i
-const httpsProtocolRegex = /^https:\/\//i
+const httpSchemeRegex = /^http:\/\//i
+const httpsSchemeRegex = /^https:\/\//i
+
+// A run after `scheme:` or `scheme%3A` belongs to a url carried in the path, `/web/{ts}/https://…`.
+const repeatedSlashesRegex = /(?<!:|%3a)\/{2,}/gi
 
 const leadingWhitespaceChars = [' ', '\t', '\n']
+const httpsLetter = 's'
+const relativeLeadChars = ['/', '.', '?', '#']
+const localhostRegex = /^localhost(?:[:/?#]|$)/i
+const portRegex = /^\d+(?:[/?#]|$)/
 
-// Pre-compiled patterns for fixMalformedProtocol.
+// A bare host opening with an encoded space, as in `%20www.example.com/ep.mp3`.
+const leadingEncodedBlankRegex = /^(?:%20|%c2%a0)+(?=[a-z\d-]+(?:\.[a-z\d-]+)+(?:[:/?#]|$))/i
+
+// A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
+// without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
+const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
+const schemeColonRegex = /^[^/]*:/
+const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
+
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
@@ -173,72 +850,352 @@ const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 // hostname. A run of dots alone is a label boundary, so the host `tp.media` is not `tp://media`.
 const schemeSeparator = String.raw`\.*[:\s=\\/][:\s=.\\/]*`
 
+// A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
+// starts with one, so `http://%20example.com` is the space form of `http:// example.com`.
+const separatorChar = String.raw`(?:[:\s=.\\/]|%20|%c2%a0)`
+
 // After the leading scheme a lone `/` is a path separator, not a typo, so the relative path
 // `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
-const leadingSchemeSeparator = String.raw`\.*(?::[:\s=.\\/]*|[\s=\\/][:\s=.\\/]+)`
+const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[\s=\\/]${separatorChar}+)`
 
-// Doubled/nested protocol pattern - captures the INNER protocol which takes precedence.
+// Doubled/nested scheme pattern - captures the INNER scheme which takes precedence.
 // Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
-// followed by `:` and a digit is a host with a port, as in `http://tps:8080`, so it is skipped.
-const doubledProtocolRegex = /* @__PURE__ */ new RegExp(
-  String.raw`^\/?[htps]{2,7}${leadingSchemeSeparator}([htps]{2,7})(?!:\d)${schemeSeparator}[.,:/]*(www[./]+)?`,
+// followed by `:` and a digit is a host with a port, as in `http://tps:8080`, and one followed by
+// an `@` before any `/?#\` is part of a username, as in `https://http:secret@host` or
+// `https://http=user@host`. Both are skipped.
+const doubledSchemeRegex = /* @__PURE__ */ new RegExp(
+  String.raw`^\/?[htps]{2,7}${leadingSchemeSeparator}([htps]{2,7})(?!:\d|[^/?#\\]*@)(${schemeSeparator})(www[./]+)?`,
   'i',
 )
 
-// Single malformed protocol pattern - for typos, wrong separators, etc. Must start with h (or /h)
+// Single malformed scheme pattern - for typos, wrong separators, etc. Must start with h (or /h)
 // to be HTTP-like. Allows colons within letters (http:s//).
 const singleMalformedRegex = /* @__PURE__ */ new RegExp(
-  String.raw`^\/?(?:h[htps():]{1,10}|t{1,2}ps?)${leadingSchemeSeparator}[.,:/]*(www[./]+)?`,
+  String.raw`^\/?(h[htps():]{1,10}|t{1,2}ps?)(${leadingSchemeSeparator})(www[./]+)?`,
   'i',
 )
 
-// Fix common malformations in HTTP/HTTPS protocols. Handles:
-// - Excess slashes: http:////example.com → http://example.com
-// - Leading slash: /http://example.com → http://example.com
-// - Typos in protocol: htp://, htps://, hhttps:// → http:// or https://
-// - Missing colon: http//example.com → http://example.com
-// - Multiple colons: http:::// → http://
-// - Wrong separators: http=//, http.\\ → http://
-// - Leading junk after protocol: http://./example.com → http://example.com
-// - Placeholder syntax: http(s):// → https://
-// - Double protocol: http:http://, https:https:// → dedupe
-// - Misplaced www: https:www.// → https://www
-// - Missing www dot: https://www/ → https://www
-export const fixMalformedProtocol = (url: string): string => {
-  // Fast path: valid URL without doubled protocol.
-  if (validUrlRegex.test(url) && !doubledProtocolRegex.test(url)) {
+// Without a colon, only a token spelled with both `t` and `p` reads as a scheme, so the host `hp`
+// in `http://hp/support` and the relative path `hp//x` stay as they are.
+const isSchemeToken = (token: string, separator: string): boolean => {
+  return (
+    `${token}${separator}`.includes(':') || (includesAnyOf(token, 't') && includesAnyOf(token, 'p'))
+  )
+}
+
+// A `,` or `.` after a single slash can be a decoded `%2C` or `%2E`: a `%2F%2F` that lost one `F`
+// takes the first host letter as its second hex digit, so `%2F%2cccam.cc` decodes to `/,ccam.cc`.
+// The host then has two readings, `ccam.cc` and `cccam.cc`, and the url stays as written.
+const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
+
+// Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
+// colon, wrong separators or extra slashes, a doubled scheme, junk after it, `http(s)://`, and a
+// misplaced `www` or one missing its dot.
+export const fixMalformedScheme = (url: string): string => {
+  // Fast path: valid URL without doubled scheme.
+  if (validUrlRegex.test(url) && !doubledSchemeRegex.test(url)) {
     return url
   }
 
-  const doubledMatch = doubledProtocolRegex.exec(url)
-  if (doubledMatch) {
+  const doubledMatch = doubledSchemeRegex.exec(url)
+
+  if (doubledMatch && isSchemeToken(doubledMatch[1], doubledMatch[2])) {
     const inner = doubledMatch[1]
-    const www = doubledMatch[2]
+    const www = doubledMatch[3]
     const rest = url.slice(doubledMatch[0].length)
-    const protocol = httpsLetterRegex.test(inner) ? 'https://' : 'http://'
-    return protocol + (www ? 'www.' : '') + rest
+
+    if (brokenSlashEscapeRegex.test(`${doubledMatch[2]}${rest}`)) {
+      return url
+    }
+    const scheme = includesAnyOf(inner, httpsLetter) ? 'https://' : 'http://'
+
+    return `${scheme}${www ? 'www.' : ''}${rest}`
   }
 
   const singleMatch = singleMalformedRegex.exec(url)
-  if (singleMatch) {
+
+  if (singleMatch && isSchemeToken(singleMatch[1], singleMatch[2])) {
     const fullMatch = singleMatch[0]
-    const www = singleMatch[1]
+    const www = singleMatch[3]
     const rest = url.slice(fullMatch.length)
-    const protocol = httpsLetterRegex.test(fullMatch) ? 'https://' : 'http://'
-    return protocol + (www ? 'www.' : '') + rest
+
+    if (brokenSlashEscapeRegex.test(`${singleMatch[2]}${rest}`)) {
+      return url
+    }
+    const scheme = includesAnyOf(fullMatch, httpsLetter) ? 'https://' : 'http://'
+
+    return `${scheme}${www ? 'www.' : ''}${rest}`
   }
 
   return url
 }
 
-// Convert known feed-related protocols to HTTPS. Examples:
-// - feed://example.com/rss.xml → https://example.com/rss.xml
-// - feed:https://example.com/rss.xml → https://example.com/rss.xml
-// - rss://example.com/feed.xml → https://example.com/feed.xml
-// - pcast://example.com/podcast.xml → https://example.com/podcast.xml
-// - itpc://example.com/podcast.xml → https://example.com/podcast.xml
-// - itms-podcast://example.com/podcast.xml → https://example.com/podcast.xml
-const feedProtocols = [
+const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
+const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
+
+// A host name never ends in one of these: a run of them is punctuation from the text around a link.
+const trailingHostJunkChars = [
+  ')',
+  ',',
+  "'",
+  '&',
+  ':', // An empty port, which the URL parser drops
+]
+
+// Repairs a host whose junk has one reading. Only the host between `//` and the first `/`, `?`, `#`
+// or `\` is read, so the path, the query, the fragment and a url carried in them stay as written.
+export const fixMalformedHost = (url: string): string => {
+  const authority = authorityRegex.exec(url)?.[0]
+
+  if (!authority) {
+    return url
+  }
+
+  const hostStart = Math.max(authority.indexOf('//') + 2, authority.lastIndexOf('@') + 1)
+  const host = authority.slice(hostStart)
+  let hostEnd = host.length
+
+  while (hostEnd > 0 && trailingHostJunkChars.includes(host.charAt(hostEnd - 1))) {
+    hostEnd--
+  }
+
+  // An empty label holds no name, so a doubled dot is one label separator and a dot opening the
+  // host separates nothing. A run of three or more dots is an ellipsis marking text cut off, which
+  // has no single reading, so it stays as written.
+  let fixedHost = host.slice(0, hostEnd).replace(doubledDotRegex, '.')
+
+  if (fixedHost.startsWith('.') && !fixedHost.startsWith('..')) {
+    fixedHost = fixedHost.slice(1)
+  }
+
+  // A repair that leaves the host ending in a dot has stripped it back to a label that was cut off,
+  // as in `www.example..` or `example.com.)`, so the url stays as written. A final dot the publisher
+  // wrote needs no repair and comes back the same way.
+  if (fixedHost.endsWith('.')) {
+    return url
+  }
+
+  // A comma opening the host can be a decoded `%2C` whose `C` was the host's first letter, so
+  // `,ccam.cc` reads as `ccam.cc` or `cccam.cc`.
+  if (!fixedHost || fixedHost.startsWith(',')) {
+    return url
+  }
+
+  return `${url.slice(0, hostStart)}${fixedHost}${url.slice(authority.length)}`
+}
+
+// A url carried inside another one, as a value or bare, holds its own `?` and `&`. The scheme can
+// arrive percent-encoded, as in `?url=https%3A//host/a?b=1`, or be left off, as in `?url=//host/a`.
+// The lookbehind starts a match only at the head of a scheme-char run, so a long run is read once.
+// The run can open with chars a scheme cannot start with, so they are skipped to the first letter.
+const nestedUrlRegex =
+  /(?<![a-z\d+.-])([\d+.-]*)[a-z][a-z\d+.-]*(?::|%3A)(?:\/\/|%2F%2F)|(?<=[=?&])(?:\/\/|%2F%2F)/i
+
+// The offset of the first nested url in the value, or -1.
+const findNestedUrl = (value: string): number => {
+  const match = nestedUrlRegex.exec(value)
+
+  return match ? match.index + (match[1]?.length ?? 0) : -1
+}
+
+const httpOrSchemeRelativeRegex = /^(?:https?:)?\/\//i
+const slugTailRegex = /[/.-]/
+// The lookbehind starts a match only at the head of a whitespace run, so a long run is read once.
+const lostSeparatorRegex = /(?<!\s)\s+(?=[A-Za-z_][\w.-]*=)/g
+const slashClosedValueRegex = /(=[^&/=]+)\/+(?=&|$)/g
+
+// Repairs a query glued onto a url. The first `&` in the path before any `?` opens the query,
+// whatever follows it, and a `?` inside a `name=value` pair becomes `&`. A `?` after a name with no
+// `=` stays, and nothing from a nested url on is touched. Whitespace in place of the `&` before a
+// pair, as in `h=abc123 portrait=0`, becomes `&`, and a `/` closing a value with no other slash, as
+// in `set_id=123/&text=`, is dropped. A query carrying a url keeps its whitespace and slashes.
+// A parameter name is a bare word. A tail after a path `&` that holds no `=` but a slash, a hyphen
+// or a dot is the rest of a slug or a file name, as in `/company/pack-&-cool-ltd` or
+// `/a&b/img.jpg`, so the `&` is content, not glue. An empty tail or a bare name is still glue: a
+// player id followed by a flag, as in `/v/{id}&feature`, is the shape 268 feeds carry, and a slug
+// such as `/resource/R&B` is the rarer price.
+// A fragment written as pairs, as in `#t=98?wmode=opaque`, gets the same `?` repair as a query:
+// a `?` after a pair has its value becomes `&`. Nothing from a nested url on is touched.
+const fixFragmentPairs = (fragment: string): string => {
+  const nestedOffset = findNestedUrl(fragment)
+  const ownEnd = nestedOffset === -1 ? fragment.length : nestedOffset
+  let fixed = ''
+  let hasValue = false
+
+  for (let index = 0; index < ownEnd; index++) {
+    const character = fragment[index]
+
+    if (character === '?' && hasValue) {
+      fixed += '&'
+      hasValue = false
+      continue
+    }
+
+    if (character === '&') {
+      hasValue = false
+    }
+
+    if (character === '=') {
+      hasValue = true
+    }
+
+    fixed += character
+  }
+
+  return `${fixed}${fragment.slice(ownEnd)}`
+}
+
+const isGlueTail = (head: string, glueIndex: number, pathEnd: number): boolean => {
+  const tail = head.slice(glueIndex + 1, pathEnd).split('&')[0] ?? ''
+
+  return tail.includes('=') || !slugTailRegex.test(tail)
+}
+
+export const fixMalformedQuery = (url: string): string => {
+  // A `data:` or `javascript:` value carries no query, so its `&` and `?` are content.
+  if (!httpOrSchemeRelativeRegex.test(url)) {
+    return url
+  }
+
+  const hashIndex = url.indexOf('#')
+  const hasFragment = hashIndex !== -1
+  const head = hasFragment ? url.slice(0, hashIndex) : url
+  const fragment = hasFragment ? fixFragmentPairs(url.slice(hashIndex)) : ''
+
+  // Nothing from a nested url on is read: it keeps its own `?` and `&`.
+  const authorityEnd = head.indexOf('//') + 2
+  const nestedOffset = findNestedUrl(head.slice(authorityEnd))
+  const hasNestedUrl = nestedOffset !== -1
+  const ownEnd = hasNestedUrl ? authorityEnd + nestedOffset : head.length
+
+  const markIndex = head.indexOf('?')
+  const hasMark = markIndex !== -1 && markIndex < ownEnd
+
+  // An `&` before the path is part of the credentials or the host, as in `https://a&b@host/`.
+  const pathIndex = head.indexOf('/', authorityEnd)
+  const pathEnd = hasMark ? markIndex : ownEnd
+  const hasPath = pathIndex !== -1 && pathIndex < pathEnd
+  const glueIndex = hasPath ? head.indexOf('&', pathIndex) : -1
+  const isGlued = glueIndex !== -1 && glueIndex < pathEnd && isGlueTail(head, glueIndex, pathEnd)
+
+  if (!isGlued && !hasMark) {
+    return `${head}${fragment}`
+  }
+
+  const queryIndex = isGlued ? glueIndex : markIndex
+  // An `&` directly before the `?` opens an empty tail, as in `{id}&?rel=0`.
+  const isEmptyTail = isGlued && head[glueIndex + 1] === '?'
+  const queryStart = queryIndex + (isEmptyTail ? 2 : 1)
+  let query = ''
+  let hasValue = false
+
+  for (let index = queryStart; index < ownEnd; index++) {
+    const character = head[index]
+    // Behind a glued tail the publisher's own `?` still starts parameters, as in `{id}&t?rel=0`.
+    const isOwnMark = isGlued && index === markIndex
+    const isSeparator = character === '?' && (hasValue || isOwnMark)
+
+    if (isSeparator) {
+      query += '&'
+      hasValue = false
+      continue
+    }
+
+    if (character === '&') {
+      hasValue = false
+    }
+
+    if (character === '=') {
+      hasValue = true
+    }
+
+    query += character
+  }
+
+  if (!hasNestedUrl) {
+    query = query.replace(lostSeparatorRegex, '&').replace(slashClosedValueRegex, '$1')
+  }
+
+  return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
+}
+
+const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)(?:0*38|[xX]0*26);|&(?:amp;)+/g
+
+// A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
+// reads as `amp;{name}`. Some publishers write `&#038;`, `&#38;` or `&#x26;` for `&`, and one
+// escaped twice leaves it raw, where a url parser reads its `#` as the start of the fragment and
+// drops every pair after it. One that percent-encodes its `#` leaves `&%23038;`.
+export const fixEscapedAmpersands = (url: string): string => {
+  return url.replace(escapedAmpersandRegex, '&')
+}
+
+// A space as written or escaped, and a tab or line break escaped, since a url parser drops one
+// written. `+` reads as a space in a query only. The lookbehind starts a match only at the head of
+// a run, so a long run is read once.
+const segmentEdgeSpace = '(?:\\s|%(?:09|0A|0D|20))'
+const valueEdgeSpace = '(?:\\s|\\+|%(?:09|0A|0D|20))'
+
+const segmentEdgeSpaceRegex = new RegExp(
+  `^${segmentEdgeSpace}+|(?<!${segmentEdgeSpace})${segmentEdgeSpace}+$`,
+  'gi',
+)
+const valueEdgeSpaceRegex = new RegExp(
+  `^${valueEdgeSpace}+|(?<!${valueEdgeSpace})${valueEdgeSpace}+$`,
+  'gi',
+)
+
+// A value of whitespace alone stays, so no segment collapses into its neighbours.
+const trimEdgeSpace = (value: string, regex: RegExp): string => {
+  return value.replace(regex, '') || value
+}
+
+const trimPairValue = (pair: string, regex: RegExp): string => {
+  const equalsIndex = pair.indexOf('=')
+
+  if (equalsIndex === -1) {
+    return pair
+  }
+
+  const value = trimEdgeSpace(pair.slice(equalsIndex + 1), regex)
+
+  return `${pair.slice(0, equalsIndex + 1)}${value}`
+}
+
+// The url with whitespace stripped from both ends of every path segment, query value and fragment
+// pair value, as in `user_id=123@N03 &tags=`, `/photos/name%20/` or `#t=30%20`. A `+` in a fragment
+// is a literal plus, so it stays. Names and the host stay as written.
+export const trimUrlValues = (url: string): string => {
+  // A `data:` or `javascript:` value carries no path or query to trim.
+  if (!httpOrSchemeRelativeRegex.test(url)) {
+    return url
+  }
+
+  const hashIndex = url.indexOf('#')
+  const head = hashIndex === -1 ? url : url.slice(0, hashIndex)
+  const markIndex = head.indexOf('?')
+  const beforeQuery = markIndex === -1 ? head : head.slice(0, markIndex)
+  const pathIndex = beforeQuery.indexOf('/', beforeQuery.indexOf('//') + 2)
+  const authority = pathIndex === -1 ? beforeQuery : beforeQuery.slice(0, pathIndex)
+  const segments = pathIndex === -1 ? [] : beforeQuery.slice(pathIndex).split('/')
+  const path = segments.map((segment) => trimEdgeSpace(segment, segmentEdgeSpaceRegex)).join('/')
+  const pairs = markIndex === -1 ? [] : head.slice(markIndex + 1).split('&')
+  const query =
+    markIndex === -1
+      ? ''
+      : `?${pairs.map((pair) => trimPairValue(pair, valueEdgeSpaceRegex)).join('&')}`
+  const fragmentPairs = hashIndex === -1 ? [] : url.slice(hashIndex + 1).split('&')
+  const trimmedFragment =
+    hashIndex === -1
+      ? ''
+      : `#${fragmentPairs.map((pair) => trimPairValue(pair, segmentEdgeSpaceRegex)).join('&')}`
+
+  return `${authority}${path}${query}${trimmedFragment}`
+}
+
+// Feed pseudo-schemes, replaced as in `feed://host` or unwrapped as in `feed:https://host`.
+// `feed:` is provisional in the IANA registry, the others are unregistered.
+// See: https://www.iana.org/assignments/uri-schemes/prov/feed.
+const feedSchemes = [
   'feed:',
   'rss:',
   'podcast:',
@@ -252,7 +1209,7 @@ const feedProtocols = [
   'itms-podcasts:',
 ]
 
-export const resolveFeedProtocol = (url: string, protocol: 'http' | 'https' = 'https'): string => {
+export const resolveFeedScheme = (url: string, scheme: 'http' | 'https' = 'https'): string => {
   // Feed schemes start with f, r, p, or i, so anything else returns before lowercasing the whole
   // URL. `| 32` lowercases an ASCII letter.
   const firstCharCode = url.charCodeAt(0) | 32
@@ -268,55 +1225,53 @@ export const resolveFeedProtocol = (url: string, protocol: 'http' | 'https' = 'h
 
   const urlLower = url.toLowerCase()
 
-  for (const scheme of feedProtocols) {
-    if (!urlLower.startsWith(scheme)) {
+  for (const prefix of feedSchemes) {
+    if (!urlLower.startsWith(prefix)) {
       continue
     }
 
-    // Case 1: Wrapping protocol (e.g., feed:https://example.com).
-    if (urlLower.startsWith(`${scheme}http://`) || urlLower.startsWith(`${scheme}https://`)) {
-      return url.slice(scheme.length)
+    // Case 1: Wrapping scheme (e.g., feed:https://example.com).
+    if (urlLower.startsWith(`${prefix}http://`) || urlLower.startsWith(`${prefix}https://`)) {
+      return url.slice(prefix.length)
     }
 
-    // Case 2: Replacing protocol (e.g., feed://example.com).
-    if (urlLower.startsWith(`${scheme}//`)) {
-      return `${protocol}:${url.slice(scheme.length)}`
+    // Case 2: Replacing scheme (e.g., feed://example.com).
+    if (urlLower.startsWith(`${prefix}//`)) {
+      return `${scheme}:${url.slice(prefix.length)}`
     }
   }
 
   return url
 }
 
-// Adds protocol to URLs missing a scheme. Handles both protocol-relative URLs (//example.com) and
-// bare domains (example.com). Examples:
-// - //example.com/feed → https://example.com/feed
-// - //localhost/api → https://localhost/api
-// - //Users/file.xml → //Users/file.xml (unchanged, not a valid URL)
-// - example.com/feed → https://example.com/feed
-// - /path/to/feed → /path/to/feed (unchanged, relative path)
-export const addMissingProtocol = (url: string, protocol: 'http' | 'https' = 'https'): string => {
+// Adds a scheme to a scheme-relative URL like `//example.com` or a bare domain like
+// `example.com/feed`. A path, a query, a fragment, or a host with no dot, such as `//Users/x`,
+// stays as it is.
+export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'): string => {
   // A bracketed IPv6 host holds colons, which the scheme check below would read as a scheme.
   if (url.startsWith('[')) {
-    return parseUrl(`${protocol}://${url}`) ? `${protocol}://${url}` : url
+    return parseUrl(`${scheme}://${url}`) ? `${scheme}://${url}` : url
   }
 
-  // Skip if URL already has a real protocol. No registered IANA scheme contains a dot or slash, so
-  // "example.com:8080" won't false-positive as a scheme.
+  // Skip if URL already has a real scheme. A scheme may hold a dot, as the registered `z39.50r`
+  // and app schemes such as `com.example.app` do, so a dotted name reads as a host only when a
+  // port follows the colon, as in `example.com:8080`.
+  // See: https://www.rfc-editor.org/rfc/rfc3986#section-3.1.
   const colonIndex = url.indexOf(':')
 
   if (colonIndex > 0) {
     const beforeColon = url.slice(0, colonIndex)
-    const hasScheme =
-      !beforeColon.includes('.') && !beforeColon.includes('/') && beforeColon !== 'localhost'
+    const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
+    const hasScheme = !isHostWithPort && !beforeColon.includes('/') && !localhostRegex.test(url)
 
     if (hasScheme) {
       return url
     }
   }
 
-  // Case 1: Protocol-relative URL (//example.com).
+  // Case 1: Scheme-relative URL (//example.com).
   if (url.startsWith('//') && !url.startsWith('///')) {
-    const parsed = parseUrl(`${protocol}:${url}`)
+    const parsed = parseUrl(`${scheme}:${url}`)
 
     if (!parsed) {
       return url
@@ -324,7 +1279,6 @@ export const addMissingProtocol = (url: string, protocol: 'http' | 'https' = 'ht
 
     const hostname = parsed.hostname
 
-    // Valid web hostnames must have at least one of:
     if (hostname.includes('.') || hostname === 'localhost' || isIpAddress(hostname)) {
       return parsed.href
     }
@@ -333,97 +1287,218 @@ export const addMissingProtocol = (url: string, protocol: 'http' | 'https' = 'ht
   }
 
   // Case 2: Bare domain (example.com/feed).
-  // Skip if is a path.
-  if (url.startsWith('/') || url.startsWith('.')) {
+  // Skip if is a path, a query or a fragment.
+  if (relativeLeadChars.includes(url.charAt(0))) {
     return url
   }
 
   // Dot must be in the hostname (before first slash), not in the path.
   const slashIndex = url.indexOf('/')
   const dotIndex = url.indexOf('.')
-  if (dotIndex === -1 || (slashIndex !== -1 && dotIndex > slashIndex)) {
-    // Exception: localhost is valid without a dot.
-    if (!url.startsWith('localhost')) {
-      return url
-    }
+
+  const hasDotInHost = dotIndex !== -1 && (slashIndex === -1 || dotIndex < slashIndex)
+
+  // Exception: localhost is valid without a dot.
+  if (!hasDotInHost && !localhostRegex.test(url)) {
+    return url
   }
 
-  // Check if it looks like a domain (no spaces or special chars at start).
   const firstChar = url.charAt(0)
+
   if (leadingWhitespaceChars.includes(firstChar)) {
     return url
   }
 
-  return `${protocol}://${url}`
+  return `${scheme}://${url}`
 }
 
-// Swaps an existing HTTP(S) protocol on a URL. Unlike `addMissingProtocol`, which only acts when
-// the protocol is absent, this rewrites the scheme when one is already present. Protocol-relative
-// URLs (`//host`) and non-HTTP schemes (`mailto:`, `data:`, `ftp://`) are left unchanged.
-// Case-insensitive on the matched protocol; only the leading scheme is touched, not any later
-// `http://` substring inside the path or query.
-export const upgradeProtocol = (url: string, protocol: 'http' | 'https' = 'https'): string => {
-  if (protocol === 'https') {
-    return url.replace(httpProtocolRegex, 'https://')
+// Swaps an existing http or https scheme on a URL. Scheme-relative URLs (`//host`) and other
+// schemes (`mailto:`, `data:`, `ftp://`) are left unchanged, and so is any later `http://` inside
+// the path or query.
+export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): string => {
+  const sourceRegex = scheme === 'https' ? httpSchemeRegex : httpsSchemeRegex
+
+  if (!sourceRegex.test(url)) {
+    return url
   }
 
-  return url.replace(httpsProtocolRegex, 'http://')
-}
+  const parsed = parseUrl(url)
 
-// Resolves a URL by converting feed protocols, resolving relative URLs, and ensuring it's a valid
-// HTTP(S) URL.
-export const resolveUrl = (url: string, base?: string): string | undefined => {
-  // The URL parser strips surrounding spaces itself, but the repair steps below match from the
-  // start of the string, so a leading space would stop them.
-  const trimmedUrl = url.trim()
-
-  // Fragment-only URLs can only be resolved against a base URL.
-  if (trimmedUrl.startsWith('#') && !base) {
-    return
+  if (!parsed) {
+    return url.replace(sourceRegex, `${scheme}://`)
   }
 
-  let resolvedUrl: string | undefined
-
-  // Step 1: Decode HTML entities to recover the intended URL.
-  // URLs in XML/HTML are often entity-encoded (e.g., &amp; for &). Strict decoding only expands
-  // entities with a trailing semicolon, so a query parameter whose name matches an entity (e.g.
-  // `?id=1&copy=2`) is left intact instead of being mangled into `?id=1©=2`.
-  resolvedUrl = trimmedUrl.includes('&') ? decodeHTMLStrict(trimmedUrl) : trimmedUrl
-
-  // Step 2: Convert feed-related protocols.
-  resolvedUrl = resolveFeedProtocol(resolvedUrl)
-
-  // Step 3: Fix malformed HTTP/HTTPS protocols.
-  resolvedUrl = fixMalformedProtocol(resolvedUrl)
-
-  // Step 4: Resolve relative URLs if base is provided.
-  if (base) {
-    const resolved = parseUrl(resolvedUrl, base)
-
-    if (!resolved) {
-      return
-    }
-
-    // An absolute http(s) href needs no protocol repair and reparsing it changes nothing, so return
-    // it directly.
-    if (isHttpUrl(resolved)) {
-      return resolved.href
-    }
-
-    resolvedUrl = resolved.href
-  }
-
-  // Step 5: Add protocol if missing (handles both // and bare domains).
-  resolvedUrl = addMissingProtocol(resolvedUrl)
-
-  // Step 6: Validate and reject non-HTTP(S) protocols.
-  const parsed = parseUrl(resolvedUrl)
-
-  if (!parsed || !isHttpUrl(parsed)) {
-    return
-  }
+  // The setter drops a port that is the new scheme's default, so `http://a.com:443` becomes
+  // `https://a.com/`, and `https://a.com:443` arrives already parsed to `https://a.com/`.
+  // See: https://url.spec.whatwg.org/#scheme-state.
+  parsed.protocol = scheme
 
   return parsed.href
+}
+
+// A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
+// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
+// an ordinary url stays.
+const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
+const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
+const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
+
+// A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
+// can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
+const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
+const strippedDelimiterRegex = /2F|3F|3A/i
+
+// No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
+const decodeReferences = (url: string): string => {
+  let decodedUrl = url
+
+  for (let pass = 0; pass < 10 && decodedUrl.includes('&'); pass++) {
+    const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
+
+    if (nextUrl === decodedUrl) {
+      break
+    }
+
+    decodedUrl = nextUrl
+  }
+
+  return stripBlankEdges(decodedUrl)
+}
+
+// Repairs a raw reference from markup or user input where the broken form has one reading, so the
+// repaired url is safe to write out. It checks no scheme: resolving the url drops `javascript:`.
+export const repairUrl: RepairUrlFn = (url, baseUrl) => {
+  // The repair steps below match from the start of the string, so surrounding whitespace goes
+  // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
+  // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
+  let repairedUrl = stripBlankEdges(url)
+
+  repairedUrl = decodeReferences(repairedUrl)
+
+  // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
+  if (escapedSchemeRegex.test(repairedUrl)) {
+    repairedUrl = repairedUrl
+      .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
+      .replace(escapedPunctuationRegex, '$1')
+    repairedUrl = decodeReferences(repairedUrl)
+  }
+
+  const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
+
+  if (strippedEscapeScheme) {
+    const rest = repairedUrl.slice(strippedEscapeScheme[0].length)
+
+    // With two readings the value is not given a scheme, so no caller reads it as a host.
+    if (strippedDelimiterRegex.test(rest)) {
+      return repairedUrl
+    }
+
+    repairedUrl = `${strippedEscapeScheme[1].toLowerCase()}://${rest}`
+  }
+
+  repairedUrl = resolveFeedScheme(repairedUrl)
+
+  // With a base, a browser reads an href with no colon before its first `/` as a relative path,
+  // so `tps//x` and `/http://other.com/x` stay on the base host. Only an exact `http` or `https`
+  // then `//`, as in `http//x`, reads as a scheme.
+  if (!baseUrl || schemeColonRegex.test(repairedUrl) || missingColonSchemeRegex.test(repairedUrl)) {
+    repairedUrl = fixMalformedScheme(repairedUrl)
+  }
+
+  repairedUrl = fixMalformedHost(repairedUrl)
+
+  // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
+  // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
+  const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
+
+  if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
+    repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
+
+    return addMissingScheme(repairedUrl)
+  }
+
+  return repairedUrl
+}
+
+// Joins a relative or protocol-relative reference to the base and answers only with an http(s)
+// url. An absolute url comes back as written, since the parser's href would encode a space and
+// lowercase a host before a caller could read them. It repairs nothing: run repairUrl first.
+export const resolveUrl: ResolveUrlFn = (url, baseUrl) => {
+  // An empty href would resolve to the base itself.
+  if (!isNonEmptyString(url)) {
+    return
+  }
+
+  const standalone = parseUrl(url)
+
+  // An invalid base fails the parse even for an absolute href, so the href is parsed again alone.
+  const resolved = baseUrl ? (parseUrl(url, baseUrl) ?? standalone) : standalone
+
+  if (!resolved || !isHttpUrl(resolved)) {
+    return
+  }
+
+  // With a base, `https:/x` is a path on the base host, so only an href the base leaves unchanged
+  // is absolute.
+  if (standalone?.href === resolved.href) {
+    return url
+  }
+
+  return resolved.href
+}
+
+const pathSlashRunRegex = /^https?:\/\/[^/?#]+(?=\/)[^?#]*\/\//i
+
+// A server answers a run of slashes in the path as one slash, and a reader of the path by position
+// refuses it. A url carried in the path keeps its `//`. Only an http(s) url with a run is
+// reparsed, so every other value stays byte-identical.
+export const collapseSlashRuns = (url: string): string => {
+  if (!pathSlashRunRegex.test(url)) {
+    return url
+  }
+
+  return normalizeUrl(url, { collapseSlashes: true })
+}
+
+// The escapes that hold a query's shape stay escaped: a pair separator, the `;` a legacy server
+// also splits pairs on, a fragment start, a percent and a plus, and in a name the `=` that would
+// end it.
+const valueShapeEscapeRegex = /(%(?:26|23|25|2B|3B))/gi
+const nameShapeEscapeRegex = /(%(?:26|23|25|2B|3B|3D))/gi
+
+const decodeQueryPart = (part: string, shapeRegex: RegExp): string => {
+  return part
+    .replace(plusRegex, '%20')
+    .split(shapeRegex)
+    .map((chunk, index) => (index % 2 ? chunk.toUpperCase() : decodePercent(chunk)))
+    .join('')
+}
+
+// A query spelled the way servers read it: form-urlencoded pairs, each name and value decoded, so
+// `q=gallery%3Auser%2F1` and `q=gallery:user/1` agree, while `%26` and `%3D` keep a value whole.
+// A raw `+` is a space, as a form decoder reads it. The URL serializer re-escapes what it must.
+const canonicalizeQuery = (search: string): string => {
+  if (!search.includes('%') && !search.includes('+')) {
+    return search
+  }
+
+  const pairs = search
+    .slice(1)
+    .split('&')
+    .map((pair) => {
+      const at = pair.indexOf('=')
+
+      if (at === -1) {
+        return decodeQueryPart(pair, nameShapeEscapeRegex)
+      }
+
+      const name = decodeQueryPart(pair.slice(0, at), nameShapeEscapeRegex)
+      const value = decodeQueryPart(pair.slice(at + 1), valueShapeEscapeRegex)
+
+      return `${name}=${value}`
+    })
+
+  return `?${pairs.join('&')}`
 }
 
 const decodeAndNormalizeEncoding = (value: string): string => {
@@ -432,33 +1507,54 @@ const decodeAndNormalizeEncoding = (value: string): string => {
   }
 
   // Decodes unnecessarily percent-encoded characters and normalizes encoding to uppercase.
-  return value.replace(/%([0-9A-Fa-f]{2})/g, (_match, hex) => {
-    const charCode = Number.parseInt(hex, 16)
+  return value.replace(percentEscapeRegex, (hex) => {
+    const charCode = Number.parseInt(hex.slice(1), 16)
     const char = String.fromCharCode(charCode)
 
-    // Decode if it's a safe character that doesn't need encoding.
-    if (safePathCharsRegex.test(char)) {
+    if (unreservedCharsRegex.test(char)) {
       return char
     }
 
     // Keep encoded but normalize to uppercase.
-    return `%${hex.toUpperCase()}`
+    return hex.toUpperCase()
   })
 }
 
-// Applies the form-urlencoded rules for a key by hand. `new URLSearchParams(pair)` turns a
-// malformed escape like `%E0` into U+FFFD, which would sort distinct malformed keys as one.
-const decodeQueryKey = (pair: string): string => {
-  const key = pair.split('=')[0].replace(plusRegex, ' ')
+// Applies the form-urlencoded rules for a key or value by hand. `new URLSearchParams(pair)` turns
+// a malformed escape like `%E0` into U+FFFD, which would sort distinct malformed keys as one.
+const decodeQueryComponent = (component: string): string => {
+  if (!component.includes('%') && !component.includes('+')) {
+    return component
+  }
+
+  const spaced = component.replace(plusRegex, ' ')
 
   try {
-    return decodeURIComponent(key)
+    // biome-ignore lint/plugin/useDecodePercent: A malformed component stays whole here, where decodePercent would decode its valid escapes.
+    return decodeURIComponent(spaced)
   } catch {
-    return key
+    return spaced
   }
 }
 
+const decodeQueryKey = (pair: string): string => {
+  const separatorIndex = pair.indexOf('=')
+
+  return decodeQueryComponent(separatorIndex === -1 ? pair : pair.slice(0, separatorIndex))
+}
+
+const decodeQueryValue = (pair: string): string | undefined => {
+  const separatorIndex = pair.indexOf('=')
+
+  if (separatorIndex === -1) {
+    return
+  }
+
+  return decodeQueryComponent(pair.slice(separatorIndex + 1))
+}
+
 // Orders two pairs by their decoded key, comparing code units the way searchParams.sort does.
+// See: https://url.spec.whatwg.org/#dom-urlsearchparams-sort.
 const compareQueryPairs = (a: string, b: string): number => {
   const keyA = decodeQueryKey(a)
   const keyB = decodeQueryKey(b)
@@ -474,6 +1570,12 @@ const compareQueryPairs = (a: string, b: string): number => {
   return 0
 }
 
+// Writing search back drops one leading `?`, so a query starting with one is written even when
+// the text matches.
+const isSameQuery = (query: string, search: string): boolean => {
+  return !query.startsWith('?') && `?${query}` === search
+}
+
 // Lowercases the literal characters of a pair while leaving percent escapes alone, so the raw
 // encoding survives, hex case included.
 const lowercaseQueryPair = (pair: string): string => {
@@ -482,118 +1584,342 @@ const lowercaseQueryPair = (pair: string): string => {
   })
 }
 
+// Builds a key for comparing URLs, not a URL to fetch. Several options produce a string a server
+// may answer differently, or one no URL parser reads back the same.
+// See: https://www.rfc-editor.org/rfc/rfc3986#section-6.
 export const normalizeUrl = (url: string, options: NormalizeOptions): string => {
-  try {
-    // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
-    // so NFC only has an effect on the raw string.
-    const parsed = new URL(options.normalizeUnicode ? url.normalize('NFC') : url)
+  // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
+  // so NFC only has an effect on the raw string.
+  const parsed = parseUrl(options.normalizeUnicode ? url.normalize('NFC') : url)
 
-    // Strip authentication.
-    if (options.stripAuthentication) {
-      parsed.username = ''
-      parsed.password = ''
-    }
-
-    // Strip www prefix.
-    if (options.stripWww) {
-      parsed.hostname = stripWww(parsed.hostname)
-    }
-
-    // Strip hash/fragment.
-    if (options.stripHash) {
-      parsed.hash = ''
-    }
-
-    // Handle pathname normalization.
-    let pathname = parsed.pathname
-
-    // Normalize percent encoding (decode unnecessarily encoded chars, uppercase hex).
-    if (options.normalizeEncoding) {
-      pathname = decodeAndNormalizeEncoding(pathname)
-    }
-
-    // Collapse multiple slashes.
-    if (options.collapseSlashes) {
-      pathname = pathname.replace(/\/+/g, '/')
-    }
-
-    // Handle trailing slash.
-    if (options.stripTrailingSlash && pathname.length > 1 && pathname.endsWith('/')) {
-      pathname = pathname.slice(0, -1)
-    }
-
-    // Handle single slash (root path).
-    if (options.stripRootSlash && pathname === '/') {
-      pathname = ''
-    }
-
-    parsed.pathname = pathname
-
-    // Strip entire query string.
-    if (options.stripQuery) {
-      parsed.search = ''
-    }
-
-    // Query parameters are edited as raw `key=value` pairs. Going through searchParams instead
-    // would re-serialize the whole query as form data on any write, so a query a server routes on
-    // literally, like `?/feeds/atom10.xml`, would come back as `?%2Ffeeds%2Fatom10.xml=` and stop
-    // resolving to the feed.
-    if (parsed.search && (options.stripQueryParams || options.lowercaseQuery)) {
-      let pairs = parsed.search.slice(1).split('&')
-
-      // Remove tracking/specified parameters (case-insensitive).
-      if (options.stripQueryParams) {
-        const strippedSet = getStrippedParamsSet(options.stripQueryParams)
-        pairs = pairs.filter((pair) => !strippedSet.has(decodeQueryKey(pair).toLowerCase()))
-      }
-
-      // Lowercase query parameters.
-      if (options.lowercaseQuery) {
-        pairs = pairs.map(lowercaseQueryPair)
-      }
-
-      parsed.search = pairs.join('&')
-    }
-
-    // Sort query parameters. A query holding one pair is already in order, so only a query with a
-    // separator is worth splitting. Empty pairs go out first, or they sort ahead of everything and
-    // turn `?b=1&` into `?&b=1`.
-    if (options.sortQueryParams && parsed.search.includes('&')) {
-      const pairs = parsed.search.slice(1).split('&').filter(Boolean)
-      parsed.search = pairs.sort(compareQueryPairs).join('&')
-    }
-
-    // Remove empty query string.
-    if (options.stripEmptyQuery && parsed.search === '') {
-      parsed.search = ''
-    }
-
-    // Build result URL.
-    let result = parsed.href
-
-    // Strip root slash: URL.href always includes "/" for root paths.
-    if (options.stripRootSlash && result === `${parsed.origin}/`) {
-      result = parsed.origin
-    }
-
-    // Strip protocol for comparison.
-    if (options.stripProtocol) {
-      result = result.replace(protocolPrefixRegex, '')
-    }
-
-    return result
-  } catch {
+  if (!parsed) {
     return url
   }
+
+  // Before stripWww, which keeps `www.com` whole only once the dot is gone.
+  if (options.stripHostTrailingDot && parsed.hostname.endsWith('.')) {
+    parsed.hostname = parsed.hostname.slice(0, -1)
+  }
+
+  // Every write to a URL part reparses the URL, so a part already in its final form is not written.
+  if (options.stripAuthentication && (parsed.username || parsed.password)) {
+    parsed.username = ''
+    parsed.password = ''
+  }
+
+  if (options.stripWww && parsed.hostname.startsWith('www.')) {
+    parsed.hostname = stripWww(parsed.hostname)
+  }
+
+  // A bare `#` reads as an empty hash, so href tells whether there is one to drop.
+  if (options.stripHash && parsed.href.includes('#')) {
+    parsed.hash = ''
+  }
+
+  let pathname = parsed.pathname
+
+  if (options.normalizeEncoding) {
+    pathname = decodeAndNormalizeEncoding(pathname)
+  }
+
+  if (options.collapseSlashes) {
+    pathname = pathname.replace(repeatedSlashesRegex, '/')
+  }
+
+  if (options.stripTrailingSlash && pathname.length > 1 && pathname.endsWith('/')) {
+    pathname = pathname.slice(0, -1)
+  }
+
+  if (pathname !== parsed.pathname) {
+    parsed.pathname = pathname
+  }
+
+  // Writing an empty search or hash drops the bare `?` or `#` a URL ends with.
+  if (options.normalizeEncoding && parsed.search.length > 1) {
+    const canonical = canonicalizeQuery(parsed.search)
+
+    if (canonical !== parsed.search) {
+      parsed.search = canonical
+    }
+
+    const uppercased = parsed.search.replace(percentEscapeRegex, (hex) => hex.toUpperCase())
+
+    if (uppercased !== parsed.search) {
+      parsed.search = uppercased
+    }
+  }
+
+  if (options.normalizeEncoding && parsed.hash.includes('%')) {
+    parsed.hash = decodeAndNormalizeEncoding(parsed.hash)
+  }
+
+  // A bare `?` reads as an empty search, so href tells whether there is one to drop.
+  if (options.stripQuery && (parsed.search || parsed.href.includes('?'))) {
+    parsed.search = ''
+  }
+
+  // Query parameters are edited as raw `key=value` pairs. Going through searchParams instead
+  // would re-serialize the whole query as form data on any write, so a query a server routes on
+  // literally, like `?/feeds/atom10.xml`, would come back as `?%2Ffeeds%2Fatom10.xml=` and stop
+  // resolving to the feed.
+  if (parsed.search && (options.stripQueryParams || options.lowercaseQuery)) {
+    let pairs = parsed.search.slice(1).split('&')
+
+    // Remove tracking/specified parameters, a list matching case-insensitively. An empty pair goes
+    // too, or a stripped `?a=1&utm_source=x&` would keep a separator `?a=1` lacks.
+    if (isFunction(options.stripQueryParams)) {
+      const isStripped = options.stripQueryParams
+      pairs = pairs.filter((pair) => {
+        return pair && !isStripped(decodeQueryKey(pair), decodeQueryValue(pair), parsed)
+      })
+    } else if (options.stripQueryParams) {
+      const strippedSet = getStrippedParamsSet(options.stripQueryParams)
+      pairs = pairs.filter((pair) => pair && !strippedSet.has(decodeQueryKey(pair).toLowerCase()))
+    }
+
+    if (options.lowercaseQuery) {
+      pairs = pairs.map(lowercaseQueryPair)
+    }
+
+    const query = pairs.join('&')
+
+    if (!isSameQuery(query, parsed.search)) {
+      parsed.search = query
+    }
+  }
+
+  // Sort query parameters. A query holding one pair is already in order, so only a query with a
+  // separator is worth splitting. Empty pairs go out first, or they sort ahead of everything and
+  // turn `?b=1&` into `?&b=1`.
+  if (options.sortQueryParams && parsed.search.includes('&')) {
+    const pairs = parsed.search.slice(1).split('&').filter(Boolean)
+    const query = pairs.sort(compareQueryPairs).join('&')
+
+    if (!isSameQuery(query, parsed.search)) {
+      parsed.search = query
+    }
+  }
+
+  // A bare `?` reads as an empty search, and writing an empty search drops it.
+  if (options.stripEmptyQuery && !parsed.search && parsed.href.includes('?')) {
+    parsed.search = ''
+  }
+
+  let result = parsed.href
+
+  // Strip root slash: URL.href always includes "/" for root paths.
+  if (options.stripRootSlash && result === `${parsed.origin}/`) {
+    result = parsed.origin
+  }
+
+  if (options.stripScheme ?? options.stripProtocol) {
+    result = result.replace(schemePrefixRegex, '')
+  }
+
+  return result
 }
 
+const emptyFragmentRegex = /#$/
+
+// Folds an identifier URI, such as an XML namespace or a link relation IRI, into one key for every
+// spelling that names it: with or without the scheme, a leading `www.`, a trailing slash or an empty
+// trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
+// is only lowercased and loses an empty `#`.
+export const foldUri = (uri: string): string => {
+  const repaired = repairUrl(uri).toLowerCase()
+  const normalized = normalizeUrl(repaired, {
+    stripScheme: true,
+    stripWww: true,
+    stripTrailingSlash: true,
+  })
+
+  return normalized.replace(emptyFragmentRegex, '')
+}
+
+// Strips every leading `www` label. A host whose only other label is the top-level domain, like
+// `www.com`, keeps its last `www`.
 export const stripWww = (hostname: string): string => {
   return hostname.replace(wwwPrefixRegex, '')
 }
 
-// URL.hostname wraps an IPv6 address in brackets, so they are accepted here.
+// A host and its `www.` form, bare first and in lowercase, so either spelling of a configured host
+// matches. A host with no `www.` form comes back alone: `www.com`, which stripWww keeps, an IP
+// address and a single label such as `localhost`.
+export const getWwwPair = (hostname: string): Array<string> => {
+  const bare = stripWww(hostname.toLowerCase())
+
+  if (bare.startsWith('www.') || !bare.includes('.') || isIpAddress(bare)) {
+    return [bare]
+  }
+
+  return [bare, `www.${bare}`]
+}
+
+// Expects a URL.hostname: it checks the shape only, so `999.1.1.1`, which the URL parser rejects,
+// passes. URL.hostname wraps an IPv6 address in brackets, so they are accepted here.
 export const isIpAddress = (hostname: string): boolean => {
-  return ipv4Regex.test(hostname) || ipv6Regex.test(hostname.replace(ipv6BracketsRegex, ''))
+  if (ipv4Regex.test(hostname)) {
+    return true
+  }
+
+  // Every IPv6 address holds at least two colons, so a host without one skips the regex.
+  if (!hostname.includes(':')) {
+    return false
+  }
+
+  return ipv6Regex.test(hostname)
+}
+
+// Expects a URL.hostname. The URL parser accepts any host free of forbidden code points, such as
+// `,ccam.cc`. This passes an IP address or dot-separated labels of 1 to 63 letters, digits, `_`
+// and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts such as
+// `ok-.livejournal.com` use. A single label and a final dot pass.
+export const isHostname = (host: string): boolean => {
+  if (hostnameRegex.test(host)) {
+    return true
+  }
+
+  return isIpAddress(host)
+}
+
+// The forms one address is commonly reachable under: each scheme, with and without `www.`, with
+// and without a trailing slash. A path ending in a file extension gets no trailing slash variant.
+export const createUrlVariants = (url: string): Array<string> => {
+  const parsed = parseUrl(url)
+
+  if (!parsed || !isHttpUrl(parsed)) {
+    return []
+  }
+
+  const hostname = stripWww(parsed.hostname)
+  const hostnames = [hostname]
+
+  const isRegisteredName = getRegistrableDomain(parsed) === hostname
+  const hasWww = isHostOf(parsed, wwwPrefixRegex)
+
+  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one,
+  // since a platform's wildcard certificate does not cover `www.blog.tumblr.com`.
+  if ((isRegisteredName || hasWww) && hostname.includes('.') && !isIpAddress(hostname)) {
+    hostnames.push(`www.${hostname}`)
+  }
+
+  const hasTrailingSlash = parsed.pathname.endsWith('/')
+  const pathname = hasTrailingSlash ? parsed.pathname.slice(0, -1) : parsed.pathname
+  const pathnames = [pathname]
+
+  if (pathname && (hasTrailingSlash || !fileExtensionRegex.test(pathname))) {
+    pathnames.push(`${pathname}/`)
+  }
+
+  const variants: Array<string> = []
+
+  for (const scheme of ['https:', 'http:']) {
+    for (const variantHostname of hostnames) {
+      for (const variantPathname of pathnames) {
+        // biome-ignore lint/plugin/noBareNewUrl: Copies a parsed url, so this cannot throw.
+        const variant = new URL(parsed.href)
+        variant.protocol = scheme
+        variant.hostname = variantHostname
+        variant.pathname = variantPathname
+        variants.push(variant.href)
+      }
+    }
+  }
+
+  return variants
+}
+
+// Query spellings a server reads as the same value, each swapped as a whole in either direction.
+// The path keeps its spelling: a path `@` written as `%40` returns 404 or a block page on Medium.
+const sameQuerySpellings: Array<[string, string]> = [
+  ['+', '%20'],
+  [':', '%3A'],
+  ['@', '%40'],
+  ['/', '%2F'],
+  [',', '%2C'],
+  ['(', '%28'],
+  [')', '%29'],
+  ['*', '%2A'],
+  ['!', '%21'],
+  ["'", '%27'],
+  ['$', '%24'],
+]
+
+const percentEscapeRegex = /%[0-9a-f]{2}/gi
+
+// A url written without an escape gets no lowercase form, so it costs no extra lookup.
+const addLowercaseHexSpellings = (url: string, spellings: Array<string>): Array<string> => {
+  if (url.search(percentEscapeRegex) === -1) {
+    return [...new Set(spellings)]
+  }
+
+  const lowercaseHexSpellings = spellings.map((spelling) => {
+    return spelling.replace(percentEscapeRegex, (hex) => hex.toLowerCase())
+  })
+
+  return [...new Set([...spellings, ...lowercaseHexSpellings])]
+}
+
+// A query with more than this many characters from `sameQuerySpellings` tries only all of them
+// written and all of them encoded, since each one doubles the lookups a feed not yet stored costs.
+// On 77,983 stored feed queries holding a reserved character, 99.2% spell each character one way
+// and hold at most this many, or are written or encoded throughout.
+const maxMixedQuerySpellings = 4
+
+const respellQuery = (
+  spelling: string,
+  queryIndex: number,
+  pairs: Array<[string, string]>,
+  toEncoded: boolean,
+): string => {
+  const fragmentIndex = spelling.indexOf('#')
+  const queryEnd = fragmentIndex === -1 ? spelling.length : fragmentIndex
+  let query = spelling.slice(queryIndex, queryEnd)
+
+  for (const [written, encoded] of pairs) {
+    query = toEncoded ? query.replaceAll(written, encoded) : query.replaceAll(encoded, written)
+  }
+
+  return `${spelling.slice(0, queryIndex)}${query}${spelling.slice(queryEnd)}`
+}
+
+// The url, then the spellings that serve the same feed: percent-escape hex as written, uppercased
+// or lowercased, the query with every character of `sameQuerySpellings` written and then encoded,
+// and, for a query holding few of them, every mix of each one written or encoded. The path keeps
+// its spelling apart from the hex case.
+export const createUrlSpellings = (url: string): Array<string> => {
+  const uppercaseHexUrl = url.replace(percentEscapeRegex, (hex) => hex.toUpperCase())
+  const hashIndex = url.indexOf('#')
+  const queryEnd = hashIndex === -1 ? url.length : hashIndex
+  const queryIndex = url.indexOf('?')
+
+  if (queryIndex === -1 || queryIndex > queryEnd) {
+    return addLowercaseHexSpellings(url, [...new Set([url, uppercaseHexUrl])])
+  }
+
+  const query = uppercaseHexUrl.slice(queryIndex, queryEnd)
+  const present = sameQuerySpellings.filter(([written, encoded]) => {
+    return query.includes(written) || query.includes(encoded)
+  })
+  const bases = [...new Set([url, uppercaseHexUrl])]
+  const throughout = bases.flatMap((base) => [
+    respellQuery(base, queryIndex, present, false),
+    respellQuery(base, queryIndex, present, true),
+  ])
+  let mixes = bases
+
+  if (present.length <= maxMixedQuerySpellings) {
+    for (const pair of present) {
+      mixes = mixes.flatMap((spelling) => [
+        respellQuery(spelling, queryIndex, [pair], false),
+        respellQuery(spelling, queryIndex, [pair], true),
+      ])
+    }
+  }
+
+  return addLowercaseHexSpellings(url, [
+    ...new Set([url, uppercaseHexUrl, ...throughout, ...mixes]),
+  ])
 }
 
 // Two-label public suffixes take the form generic-second-level under a country code: co.uk,
@@ -613,10 +1939,95 @@ const genericSecondLevels = [
   'org',
 ]
 
+type SuffixRules = {
+  names: Set<string>
+  wildcards: Set<string>
+  exceptions: Set<string>
+  longest: number
+}
+
+// Keyed by the array itself, so an array changed after its first use keeps its old rules.
+const suffixRulesCache = new WeakMap<ReadonlyArray<string>, SuffixRules>()
+
+// A rule is a domain, or one with a leading `*.` wildcard or `!` exception. The list writes rules
+// in Unicode, so they go through the same punycode step as a hostname.
+const getSuffixRules = (suffixes: ReadonlyArray<string>): SuffixRules => {
+  let cached = suffixRulesCache.get(suffixes)
+
+  if (cached) {
+    return cached
+  }
+
+  cached = { names: new Set(), wildcards: new Set(), exceptions: new Set(), longest: 0 }
+
+  for (const entry of suffixes) {
+    const rule = entry.toLowerCase()
+
+    if (rule.startsWith('!')) {
+      cached.exceptions.add(normalizeDomain(rule.slice(1)))
+      continue
+    }
+
+    if (rule.startsWith('*.')) {
+      cached.wildcards.add(normalizeDomain(rule.slice(2)))
+      continue
+    }
+
+    cached.names.add(normalizeDomain(rule))
+  }
+
+  // Measured after the punycode step, which lengthens a rule written in Unicode.
+  for (const name of [...cached.names, ...cached.wildcards, ...cached.exceptions]) {
+    cached.longest = Math.max(cached.longest, name.length)
+  }
+
+  suffixRulesCache.set(suffixes, cached)
+
+  return cached
+}
+
+// The number of labels in the public suffix, by the list's prevailing rule: an exception rule
+// wins, then the rule with the most labels, then the implicit `*` covering the last label.
+// See: https://github.com/publicsuffix/list/wiki/Format#formal-algorithm.
+// A suffix longer than every rule matches none, so the scan starts at the first label whose
+// suffix fits, and a crafted host of thousands of labels joins only the short ones.
+const getPublicSuffixLength = (labels: Array<string>, rules: SuffixRules): number => {
+  let first = labels.length
+  let length = -1
+
+  while (first > 0 && length + labels[first - 1].length + 1 <= rules.longest) {
+    first--
+    length += labels[first].length + 1
+  }
+
+  for (let index = first; index < labels.length; index++) {
+    if (rules.exceptions.has(labels.slice(index).join('.'))) {
+      return labels.length - index - 1
+    }
+  }
+
+  // A wildcard is read one label further in, so its scan starts a label earlier.
+  for (let index = Math.max(first - 1, 0); index < labels.length; index++) {
+    if (rules.names.has(labels.slice(index).join('.'))) {
+      return labels.length - index
+    }
+
+    if (index + 1 < labels.length && rules.wildcards.has(labels.slice(index + 1).join('.'))) {
+      return labels.length - index
+    }
+  }
+
+  return 1
+}
+
 // The name a site owner registered, plus its public suffix, so every subdomain of a hosting
-// platform resolves to one name. Never returns more labels than the host it came from.
-export const getRegistrableDomain = (url: string | URL): string | undefined => {
-  const hostname = getHostname(url)
+// platform resolves to one name. Never returns more labels than the host it came from. Given
+// `suffixes`, the Public Suffix List rules decide where the suffix starts.
+export const getRegistrableDomain = (
+  url: string | URL,
+  options?: RegistrableDomainOptions,
+): string | undefined => {
+  const hostname = getHostname(url)?.toLowerCase()
 
   if (!hostname) {
     return
@@ -628,12 +2039,71 @@ export const getRegistrableDomain = (url: string | URL): string | undefined => {
 
   const parts = hostname.split('.')
 
+  if (options?.suffixes) {
+    const suffixLength = getPublicSuffixLength(parts, getSuffixRules(options.suffixes))
+
+    return parts.slice(-Math.min(suffixLength + 1, parts.length)).join('.')
+  }
+
   if (parts.length <= 2) {
     return hostname
   }
 
   const [secondLevel, topLevel] = parts.slice(-2)
-  const labels = topLevel.length === 2 && genericSecondLevels.includes(secondLevel) ? 3 : 2
+  const labels = genericSecondLevels.includes(secondLevel) && isRegion(topLevel) ? 3 : 2
 
   return parts.slice(-labels).join('.')
+}
+
+const brandSecondLevelRegex = /^[a-z]{2,3}$/
+
+// Whether one of the brands stands in front of the URL's domain ending, as `example` for
+// `alice.example.com.br`, so a site serving one name under many endings needs no list of them. The
+// ending is the last label, or the last two when a label of two or three letters stands before a
+// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `ard`
+// for `www.ard.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
+export const isBrandDomainOf = (
+  url: string | URL,
+  brands: string | ReadonlyArray<string>,
+  options?: RegistrableDomainOptions,
+): boolean => {
+  if (options?.suffixes) {
+    const domain = getRegistrableDomain(url, options)
+
+    return !!domain && !isIpAddress(domain) && isAnyOf(domain.split('.')[0], brands)
+  }
+
+  const hostname = getHostname(url)?.toLowerCase()
+
+  if (!hostname || isIpAddress(hostname)) {
+    return false
+  }
+
+  const labels = hostname.split('.')
+  const [secondLevel, topLevel] = labels.slice(-2)
+  const hasTwoLabelEnding =
+    labels.length > 2 && brandSecondLevelRegex.test(secondLevel) && isRegion(topLevel)
+
+  if (hasTwoLabelEnding && isAnyOf(labels.at(-3), brands)) {
+    return true
+  }
+
+  return isAnyOf(labels.at(-2) ?? hostname, brands)
+}
+
+// Whether the URL's host is one region code label in front of the domain, as `mx.example.com`.
+export const isRegionHostOf = (url: string | URL, domain: string): boolean => {
+  const hostname = getHostname(url)
+
+  if (!hostname) {
+    return false
+  }
+
+  const lowerDomain = toLowerDomain(domain)
+
+  if (!endsWithDomain(hostname, lowerDomain)) {
+    return false
+  }
+
+  return isRegion(hostname.slice(0, -lowerDomain.length - 1))
 }

@@ -1,27 +1,75 @@
 import { describe, expect, it } from 'bun:test'
-import type { NormalizeOptions } from './types.js'
+import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
 import {
-  addMissingProtocol,
+  addMissingScheme,
+  collapseSlashRuns,
+  composeFragment,
+  composeQuery,
+  createUrlSpellings,
+  createUrlVariants,
+  decodeBase64,
+  decodeBase64Binary,
+  decodeBase64Url,
+  decodeBase64UrlBinary,
+  decodeFormPart,
+  decodePath,
+  decodePercent,
   decodeSegment,
-  fixMalformedProtocol,
+  encodePathSegment,
+  filterQuery,
+  fixEscapedAmpersands,
+  fixMalformedHost,
+  fixMalformedQuery,
+  fixMalformedScheme,
+  foldUri,
+  getFragmentParam,
+  getFragmentParams,
+  getFragmentParamValues,
+  getHostname,
+  getOrigin,
   getPathSegments,
+  getQueryPairs,
+  getQueryParam,
+  getQueryParams,
+  getQueryParamValues,
   getRegistrableDomain,
+  getSequenceLength,
   getSubdomain,
+  getWwwPair,
+  hasFragmentParam,
+  hasQueryParam,
+  isBrandDomainOf,
+  isDeadHref,
+  isHostname,
   isHostOf,
   isHostOrSubdomainOf,
   isHttpUrl,
   isIpAddress,
+  isRegionHostOf,
   isSubdomainOf,
+  isUtf8Binary,
+  matchesHostPattern,
   normalizeUrl,
+  parseHttpUrl,
   parseUrl,
-  resolveFeedProtocol,
+  repairUrl,
+  resolveFeedScheme,
   resolveUrl,
+  stripUrlIgnorableChars,
   stripWww,
-  upgradeProtocol,
+  toPercentEscape,
+  trimUrlValues,
+  upgradeScheme,
 } from './urls.js'
 
+const blogspotRegex = /^blogspot\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/
+const blogExampleRegex = /^blog\.example\.com$/
+const optionalBlogRegex = /^(?:blog\.)?example\.com$/
+const emojiPathRegex = /^\/emoji\//
+const globalEmojiPathRegex = /^\/emoji\//g
+
 const defaultOptions: NormalizeOptions = {
-  stripProtocol: true,
+  stripScheme: true,
   stripAuthentication: false,
   stripWww: true,
   stripTrailingSlash: true,
@@ -38,7 +86,17 @@ const defaultOptions: NormalizeOptions = {
 
 describe('parseUrl', () => {
   it('should parse a valid URL string', () => {
-    expect(parseUrl('https://example.com/path')?.hostname).toBe('example.com')
+    const parsed = parseUrl('https://example.com/path')
+
+    expect(parsed?.hostname).toBe('example.com')
+  })
+
+  it('should return undefined for an undefined value', () => {
+    expect(parseUrl(undefined)).toBeUndefined()
+  })
+
+  it('should return undefined for a null value even with a base', () => {
+    expect(parseUrl(null, 'https://example.com/')).toBeUndefined()
   })
 
   it('should return a URL instance as-is', () => {
@@ -48,15 +106,17 @@ describe('parseUrl', () => {
   })
 
   it('should resolve a relative URL against a base', () => {
-    expect(parseUrl('/feed.xml', 'https://example.com/blog')?.href).toBe(
-      'https://example.com/feed.xml',
-    )
+    const parsed = parseUrl('/feed.xml', 'https://example.com/blog')
+
+    expect(parsed?.href).toBe('https://example.com/feed.xml')
   })
 
   it('should re-resolve a URL instance when a base is given', () => {
     const value = new URL('https://example.com/path')
 
-    expect(parseUrl(value, 'https://other.com')?.href).toBe('https://example.com/path')
+    const parsed = parseUrl(value, 'https://other.com')
+
+    expect(parsed?.href).toBe('https://example.com/path')
   })
 
   it('should return undefined for invalid URLs', () => {
@@ -73,11 +133,36 @@ describe('parseUrl', () => {
     Object.defineProperty(URL, 'parse', { value: undefined, configurable: true })
 
     try {
-      expect(parseUrl('https://example.com/path')?.hostname).toBe('example.com')
+      const parsed = parseUrl('https://example.com/path')
+
+      expect(parsed?.hostname).toBe('example.com')
       expect(parseUrl('not a url')).toBeUndefined()
     } finally {
       Object.defineProperty(URL, 'parse', { value: nativeParse, configurable: true })
     }
+  })
+})
+
+describe('getOrigin', () => {
+  it('should return the scheme, host and port of a url', () => {
+    expect(getOrigin('https://social.example:8443/@alice/123')).toBe('https://social.example:8443')
+  })
+
+  it('should accept a URL instance', () => {
+    expect(getOrigin(new URL('https://example.com/feed.xml'))).toBe('https://example.com')
+  })
+
+  it('should return undefined for a url with no host', () => {
+    expect(getOrigin('javascript:/@alice/123')).toBeUndefined()
+  })
+
+  it('should return undefined for a scheme with an opaque origin', () => {
+    expect(getOrigin('podcast://example.com/feed.xml')).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid or missing url', () => {
+    expect(getOrigin('not a url')).toBeUndefined()
+    expect(getOrigin(undefined)).toBeUndefined()
   })
 })
 
@@ -91,8 +176,8 @@ describe('getPathSegments', () => {
   })
 
   it('should return empty array for the root path', () => {
-    expect(getPathSegments('https://example.com/')).toEqual([])
-    expect(getPathSegments('https://example.com')).toEqual([])
+    expect(getPathSegments('https://example.com/')).toHaveLength(0)
+    expect(getPathSegments('https://example.com')).toHaveLength(0)
   })
 
   it('should accept a URL instance', () => {
@@ -100,7 +185,7 @@ describe('getPathSegments', () => {
   })
 
   it('should return empty array for invalid URLs', () => {
-    expect(getPathSegments('not a url')).toEqual([])
+    expect(getPathSegments('not a url')).toHaveLength(0)
   })
 
   it('should ignore query and hash', () => {
@@ -163,9 +248,95 @@ describe('isHostOf', () => {
   it('should return false for invalid URLs', () => {
     expect(isHostOf('not a url', 'example.com')).toBe(false)
   })
+
+  it('should match a pattern with a trailing dot', () => {
+    expect(isHostOf('https://example.com./feed', 'example.com.')).toBe(true)
+    expect(isHostOf('https://example.com/feed', 'example.com.')).toBe(true)
+  })
+
+  it('should match a host by a pattern', () => {
+    const value = 'https://blogspot.com.br/'
+
+    expect(isHostOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match a host by a pattern in a list with strings', () => {
+    const value = 'https://blogspot.co.uk/'
+
+    expect(isHostOf(value, ['example.com', blogspotRegex])).toBe(true)
+  })
+
+  it('should match a host by a string in a list with patterns', () => {
+    const value = 'https://example.com/'
+
+    expect(isHostOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+  })
+
+  it('should not match a subdomain by a pattern', () => {
+    const value = 'https://alice.blogspot.de/'
+
+    expect(isHostOf(value, blogspotRegex)).toBe(false)
+  })
+
+  it('should not match a www host by a pattern', () => {
+    const value = 'https://www.blogspot.de/'
+
+    expect(isHostOf(value, blogspotRegex)).toBe(false)
+  })
+
+  it('should match a pattern against an uppercase hostname', () => {
+    const value = 'javascript://BLOGSPOT.DE/'
+
+    expect(isHostOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should return false for invalid URLs with a pattern', () => {
+    expect(isHostOf('not a url', blogspotRegex)).toBe(false)
+  })
+
+  it('should match a global pattern on every call', () => {
+    const value = 'https://blogspot.de/'
+    const globalRegex = /^blogspot\.de$/g
+
+    expect(isHostOf(value, globalRegex)).toBe(true)
+    expect(isHostOf(value, globalRegex)).toBe(true)
+  })
+
+  it('should match by a cached pattern as by a fresh one', () => {
+    const value = 'https://example.net/feed'
+
+    expect(isHostOf(value, 'Example.net')).toBe(true)
+    expect(isHostOf(value, 'Example.net')).toBe(true)
+  })
+
+  it('should not match another host by a cached pattern', () => {
+    expect(isHostOf('https://example.net/feed', 'example.net')).toBe(true)
+    expect(isHostOf('https://example.org/feed', 'example.net')).toBe(false)
+  })
+
+  it('should match by a pattern after the cache empties at its limit', () => {
+    const value = 'https://example.net/feed'
+    const otherHosts = Array.from({ length: 1000 }, (_, index) => `host-${index}.example.org`)
+
+    expect(isHostOf(value, 'example.net')).toBe(true)
+    expect(isHostOf(value, otherHosts)).toBe(false)
+    expect(isHostOf(value, 'example.net')).toBe(true)
+  })
+
+  it('should match an uppercase pattern with a trailing dot', () => {
+    const value = 'https://example.com/feed'
+
+    expect(isHostOf(value, 'EXAMPLE.COM.')).toBe(true)
+  })
 })
 
 describe('isSubdomainOf', () => {
+  it('should match a regex parent of a host of 200000 labels', () => {
+    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+
+    expect(isSubdomainOf(value, [blogspotRegex])).toBe(true)
+  })
+
   it('should match a subdomain of a domain written in Unicode', () => {
     expect(isSubdomainOf('https://shop.bücher.de/feed', 'bücher.de')).toBe(true)
   })
@@ -209,11 +380,121 @@ describe('isSubdomainOf', () => {
   })
 
   it('should not match a different domain sharing a suffix', () => {
-    expect(isSubdomainOf('https://notexample.com/path', 'example.com')).toBe(false)
+    expect(isSubdomainOf('https://myshop.example/path', 'shop.example')).toBe(false)
   })
 
   it('should return false for invalid URLs', () => {
     expect(isSubdomainOf('not a url', 'example.com')).toBe(false)
+  })
+
+  it('should match a pattern with surrounding spaces or a trailing dot', () => {
+    expect(isSubdomainOf('https://a.example.com/feed', ' example.com ')).toBe(true)
+    expect(isSubdomainOf('https://a.example.com/feed', 'example.com.')).toBe(true)
+  })
+
+  it('should match a pattern with a space before its trailing dot', () => {
+    const value = 'https://a.example.com/feed'
+
+    expect(isSubdomainOf(value, 'example.com .')).toBe(true)
+  })
+
+  it('should match a subdomain by a pattern', () => {
+    const value = 'https://alice.blogspot.com.br/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match a nested subdomain by a pattern', () => {
+    const value = 'https://a.b.blogspot.de/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match a www subdomain by a pattern', () => {
+    const value = 'https://www.blogspot.de/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match a subdomain by a pattern in a list with strings', () => {
+    const value = 'https://alice.blogspot.co.uk/'
+
+    expect(isSubdomainOf(value, ['example.com', blogspotRegex])).toBe(true)
+  })
+
+  it('should match a subdomain by a string in a list with patterns', () => {
+    const value = 'https://alice.example.com/'
+
+    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+  })
+
+  it('should match an uppercase hostname by a string in a list with patterns', () => {
+    const value = 'javascript://ALICE.EXAMPLE.COM/'
+
+    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+  })
+
+  it('should not match the bare domain by a string in a list with patterns', () => {
+    const value = 'https://example.com/'
+
+    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(false)
+  })
+
+  it('should not match the bare domain by a pattern', () => {
+    const value = 'https://blogspot.com.br/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(false)
+  })
+
+  it('should not match a pattern against part of a label', () => {
+    const value = 'https://myblogspot.de/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(false)
+  })
+
+  it('should match a pattern against an uppercase hostname', () => {
+    const value = 'javascript://ALICE.BLOGSPOT.DE/'
+
+    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should return false for invalid URLs with a pattern', () => {
+    expect(isSubdomainOf('not a url', blogspotRegex)).toBe(false)
+  })
+
+  it('should match a global pattern on every call', () => {
+    const value = 'https://alice.blogspot.de/'
+    const globalRegex = /^blogspot\.de$/g
+
+    expect(isSubdomainOf(value, globalRegex)).toBe(true)
+    expect(isSubdomainOf(value, globalRegex)).toBe(true)
+  })
+
+  it('should match by a cached pattern as by a fresh one', () => {
+    const value = 'https://shop.example.net/feed'
+
+    expect(isSubdomainOf(value, 'Example.net')).toBe(true)
+    expect(isSubdomainOf(value, 'Example.net')).toBe(true)
+  })
+
+  it('should not match another domain by a cached pattern', () => {
+    expect(isSubdomainOf('https://shop.example.net/feed', 'example.net')).toBe(true)
+    expect(isSubdomainOf('https://shop.example.org/feed', 'example.net')).toBe(false)
+  })
+
+  it('should match by a pattern after the cache empties at its limit', () => {
+    const value = 'https://shop.example.net/feed'
+    const otherDomains = Array.from({ length: 1000 }, (_, index) => `domain-${index}.example.org`)
+
+    expect(isSubdomainOf(value, 'example.net')).toBe(true)
+    expect(isSubdomainOf(value, otherDomains)).toBe(false)
+    expect(isSubdomainOf(value, 'example.net')).toBe(true)
+  })
+
+  it('should match an uppercase pattern with a trailing dot', () => {
+    const value = 'https://shop.example.com/feed'
+
+    expect(isSubdomainOf(value, 'EXAMPLE.COM.')).toBe(true)
   })
 })
 
@@ -246,37 +527,214 @@ describe('isHttpUrl', () => {
 
 describe('isHostOrSubdomainOf', () => {
   it('should match the bare domain', () => {
-    expect(isHostOrSubdomainOf('https://medium.com/@alice', 'medium.com')).toBe(true)
+    expect(isHostOrSubdomainOf('https://example.com/@alice', 'example.com')).toBe(true)
   })
 
   it('should match a subdomain', () => {
-    expect(isHostOrSubdomainOf('https://alice.medium.com/', 'medium.com')).toBe(true)
+    expect(isHostOrSubdomainOf('https://alice.example.com/', 'example.com')).toBe(true)
   })
 
   it('should match domains given as an array', () => {
-    expect(isHostOrSubdomainOf('https://alice.itch.io/', ['medium.com', 'itch.io'])).toBe(true)
+    expect(isHostOrSubdomainOf('https://alice.example.org/', ['example.com', 'example.org'])).toBe(
+      true,
+    )
   })
 
   it('should not match a different domain sharing a suffix', () => {
-    expect(isHostOrSubdomainOf('https://notmedium.com/', 'medium.com')).toBe(false)
+    expect(isHostOrSubdomainOf('https://myshop.example/', 'shop.example')).toBe(false)
   })
 
   it('should return false for invalid URLs', () => {
-    expect(isHostOrSubdomainOf('not a url', 'medium.com')).toBe(false)
+    expect(isHostOrSubdomainOf('not a url', 'example.com')).toBe(false)
+  })
+
+  it('should match the bare domain by a pattern', () => {
+    const value = 'https://blogspot.com.br/'
+
+    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match a subdomain by a pattern', () => {
+    const value = 'https://alice.blogspot.com.br/'
+
+    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(true)
+  })
+
+  it('should match by a pattern in a list with strings', () => {
+    const value = 'https://alice.blogspot.de/'
+
+    expect(isHostOrSubdomainOf(value, ['example.com', blogspotRegex])).toBe(true)
+  })
+
+  it('should match the bare domain by a string in a list with patterns', () => {
+    const value = 'https://example.com/'
+
+    expect(isHostOrSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+  })
+
+  it('should not match another domain by a pattern', () => {
+    const value = 'https://myblogspot.de/'
+
+    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(false)
+  })
+})
+
+describe('matchesHostPattern', () => {
+  const patterns: Array<HostPattern> = [{ host: 'example.com' }]
+  const pathPatterns: Array<HostPattern> = [{ host: 'example.com', path: emojiPathRegex }]
+
+  it('should return true for a url on the pattern host', () => {
+    const value = 'https://example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return true for a url on a subdomain of the pattern host', () => {
+    const value = 'https://cdn.example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return true for a url on any host of a pattern listing several', () => {
+    const value = 'https://example.net/images/photo.png'
+    const hostsPatterns: Array<HostPattern> = [{ host: ['example.com', 'example.net'] }]
+
+    expect(matchesHostPattern(value, hostsPatterns)).toBe(true)
+  })
+
+  it('should return true for a protocol-relative url on the pattern host', () => {
+    const value = '//cdn.example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(true)
+  })
+
+  it('should return false for a url on another host', () => {
+    const value = 'https://example.org/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return false for a pattern host named in the query', () => {
+    const value = 'https://example.org/redirect?url=https://example.com/'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return false for a path with no host of its own', () => {
+    const value = '/images/photo.png'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+
+  it('should return true for a url on a path the pattern allows', () => {
+    const value = 'https://example.com/emoji/smile.png'
+
+    expect(matchesHostPattern(value, pathPatterns)).toBe(true)
+  })
+
+  it('should return false for a url on a path the pattern does not allow', () => {
+    const value = 'https://example.com/images/photo.png'
+
+    expect(matchesHostPattern(value, pathPatterns)).toBe(false)
+  })
+
+  it('should match every url alike with a global path regex', () => {
+    const value = 'https://example.com/emoji/smile.png'
+    const globalPatterns: Array<HostPattern> = [{ host: 'example.com', path: globalEmojiPathRegex }]
+
+    expect(matchesHostPattern(value, globalPatterns)).toBe(true)
+    expect(matchesHostPattern(value, globalPatterns)).toBe(true)
+  })
+
+  it('should return false for a value that does not parse', () => {
+    const value = 'https://[example.com/'
+
+    expect(matchesHostPattern(value, patterns)).toBe(false)
+  })
+})
+
+describe('stripUrlIgnorableChars', () => {
+  it('should strip C0 controls and spaces from both ends', () => {
+    const value = '\x01 javascript:alert(1) \x1f'
+    const expected = 'javascript:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(expected)
+  })
+
+  it('should strip a tab or a newline inside the url', () => {
+    const value = 'java\tscr\nipt:alert(1)'
+    const expected = 'javascript:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(expected)
+  })
+
+  it('should keep a space inside the url', () => {
+    const value = 'java script:alert(1)'
+
+    expect(stripUrlIgnorableChars(value)).toBe(value)
+  })
+
+  it('should keep a url with nothing to strip as written', () => {
+    const value = 'https://example.com/feed'
+
+    expect(stripUrlIgnorableChars(value)).toBe(value)
+  })
+
+  it('should strip a url holding a long run of inner spaces', () => {
+    const value = `https://example.com/${' '.repeat(220000)}x`
+
+    expect(stripUrlIgnorableChars(value)).toBe(value)
+  })
+})
+
+const deadHrefs = [
+  '',
+  ' ',
+  '#',
+  ' # ',
+  '\x01#',
+  'javascript:void(0)',
+  'JavaScript:void(0)',
+  '\x01javascript:void(0)',
+  'java\tscript:void(0)',
+]
+const liveHrefs = [
+  '#top',
+  'https://example.com/',
+  '/feed',
+  'java script:void(0)',
+  '\u00a0', // A browser keeps an NBSP, so it is a relative path
+]
+
+describe('isDeadHref', () => {
+  it.each(deadHrefs)('should return true for %p', (value) => {
+    expect(isDeadHref(value)).toBe(true)
+  })
+
+  it.each(liveHrefs)('should return false for %p', (value) => {
+    expect(isDeadHref(value)).toBe(false)
   })
 })
 
 describe('getSubdomain', () => {
+  it('should read the label in front of a regex parent of a host of 200000 labels', () => {
+    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+
+    const subdomain = getSubdomain(value, [blogspotRegex])
+
+    expect(subdomain?.length).toBe(399999)
+  })
+
   it('should return the label in front of a domain written in Unicode', () => {
     expect(getSubdomain('https://shop.bücher.de/feed', 'bücher.de')).toBe('shop')
   })
 
   it('should return the label of a fully qualified host with a trailing dot', () => {
-    expect(getSubdomain('https://alice.podbean.com./feed', 'podbean.com')).toBe('alice')
+    expect(getSubdomain('https://alice.example.net./feed', 'example.net')).toBe('alice')
   })
 
   it('should return the label in front of the domain', () => {
-    expect(getSubdomain('https://alice.podbean.com/e/episode', 'podbean.com')).toBe('alice')
+    expect(getSubdomain('https://alice.example.net/e/episode', 'example.net')).toBe('alice')
   })
 
   it('should return every label in front of the domain', () => {
@@ -294,23 +752,146 @@ describe('getSubdomain', () => {
   })
 
   it('should accept a URL instance', () => {
-    expect(getSubdomain(new URL('https://alice.podbean.com/'), 'podbean.com')).toBe('alice')
+    expect(getSubdomain(new URL('https://alice.example.net/'), 'example.net')).toBe('alice')
   })
 
   it('should lowercase the hostname of a URL with another scheme', () => {
-    expect(getSubdomain('javascript://FOO.EXBLOG.JP/', 'exblog.jp')).toBe('foo')
+    expect(getSubdomain('javascript://BLOG.EXBLOG.JP/', 'exblog.jp')).toBe('blog')
   })
 
   it('should return undefined for the bare domain', () => {
-    expect(getSubdomain('https://podbean.com/', 'podbean.com')).toBeUndefined()
+    expect(getSubdomain('https://example.net/', 'example.net')).toBeUndefined()
   })
 
   it('should return undefined for another domain sharing a suffix', () => {
-    expect(getSubdomain('https://notpodbean.com/', 'podbean.com')).toBeUndefined()
+    expect(getSubdomain('https://myshop.example/', 'shop.example')).toBeUndefined()
   })
 
   it('should return undefined for invalid URLs', () => {
-    expect(getSubdomain('not a url', 'podbean.com')).toBeUndefined()
+    expect(getSubdomain('not a url', 'example.net')).toBeUndefined()
+  })
+
+  it('should read a pattern with surrounding spaces or a trailing dot', () => {
+    expect(getSubdomain('https://a.example.com/feed', ' example.com ')).toBe('a')
+    expect(getSubdomain('https://a.example.com/feed', 'example.com.')).toBe('a')
+  })
+
+  it('should return the label in front of a domain matched by a pattern', () => {
+    const value = 'https://alice.blogspot.com.br/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+  })
+
+  it('should return every label in front of a domain matched by a pattern', () => {
+    const value = 'https://a.b.blogspot.de/'
+    const expected = 'a.b'
+
+    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+  })
+
+  it('should return the label in front of the longest domain a pattern matches', () => {
+    const value = 'https://alice.blog.example.com/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, optionalBlogRegex)).toBe(expected)
+  })
+
+  it('should return www in front of a domain matched by a pattern', () => {
+    const value = 'https://www.blogspot.de/'
+    const expected = 'www'
+
+    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+  })
+
+  it('should return the lowercased label in front of a domain matched by a pattern', () => {
+    const value = 'javascript://Alice.BLOGSPOT.DE/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+  })
+
+  it('should use the first string in a list with patterns that matches', () => {
+    const value = 'https://alice.blog.example.com/'
+    const expected = 'alice.blog'
+
+    expect(getSubdomain(value, ['example.com', blogExampleRegex])).toBe(expected)
+  })
+
+  it('should use the first pattern in a list with strings that matches', () => {
+    const value = 'https://alice.blog.example.com/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, [blogExampleRegex, 'example.com'])).toBe(expected)
+  })
+
+  it('should skip a string that does not match for a later pattern', () => {
+    const value = 'https://alice.blogspot.de/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, ['example.com', blogspotRegex])).toBe(expected)
+  })
+
+  it('should skip a pattern that does not match for a later string', () => {
+    const value = 'https://alice.blog.example.com/'
+    const expected = 'alice.blog'
+
+    expect(getSubdomain(value, [blogspotRegex, 'example.com'])).toBe(expected)
+  })
+
+  it('should read a string after a pattern case-insensitively', () => {
+    const value = 'https://alice.example.com/'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, [blogspotRegex, 'EXAMPLE.com'])).toBe(expected)
+  })
+
+  it('should return undefined for the bare domain matched by a pattern', () => {
+    const value = 'https://blogspot.com.br/'
+
+    expect(getSubdomain(value, blogspotRegex)).toBeUndefined()
+  })
+
+  it('should return undefined for a pattern matching part of a label', () => {
+    const value = 'https://myblogspot.de/'
+
+    expect(getSubdomain(value, blogspotRegex)).toBeUndefined()
+  })
+
+  it('should return undefined for invalid URLs with a pattern', () => {
+    expect(getSubdomain('not a url', blogspotRegex)).toBeUndefined()
+  })
+
+  it('should read a global pattern on every call', () => {
+    const value = 'https://alice.blogspot.de/'
+    const expected = 'alice'
+    const globalRegex = /^blogspot\.de$/g
+
+    expect(getSubdomain(value, globalRegex)).toBe(expected)
+    expect(getSubdomain(value, globalRegex)).toBe(expected)
+  })
+
+  it('should read a cached pattern as a fresh one', () => {
+    const value = 'https://alice.example.net/feed'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, 'Example.net')).toBe(expected)
+    expect(getSubdomain(value, 'Example.net')).toBe(expected)
+  })
+
+  it('should read a cached pattern written in Unicode', () => {
+    const value = 'https://news.bücher.de/feed'
+    const expected = 'news'
+
+    expect(getSubdomain(value, 'bücher.de')).toBe(expected)
+    expect(getSubdomain(value, 'bücher.de')).toBe(expected)
+  })
+
+  it('should read an uppercase pattern with a trailing dot', () => {
+    const value = 'https://alice.example.com/feed'
+    const expected = 'alice'
+
+    expect(getSubdomain(value, 'EXAMPLE.COM.')).toBe(expected)
   })
 })
 
@@ -337,260 +918,1267 @@ describe('decodeSegment', () => {
   })
 })
 
-describe('resolveFeedProtocol', () => {
+describe('decodeFormPart', () => {
+  it('should read a plus sign as a space', () => {
+    const value = 'caf%C3%A9+au+lait'
+    const expected = 'café au lait'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should read an escaped plus sign as a plus sign', () => {
+    const value = 'c%2B%2B'
+    const expected = 'c++'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should keep an escape that is no UTF-8', () => {
+    const value = 'caf%E9+cr%C3%A8me'
+    const expected = 'caf%E9 crème'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should keep a percent sign without two hex digits', () => {
+    const value = '100%+off'
+    const expected = '100% off'
+
+    expect(decodeFormPart(value)).toBe(expected)
+  })
+
+  it('should return an empty string unchanged', () => {
+    const value = ''
+
+    expect(decodeFormPart(value)).toBe(value)
+  })
+})
+
+describe('decodePercent', () => {
+  it('should decode a percent-encoded url', () => {
+    const value = 'https%3A%2F%2Fexample.com%2Fcaf%C3%A9%3Fq%3D1'
+    const expected = 'https://example.com/café?q=1'
+
+    expect(decodePercent(value)).toBe(expected)
+  })
+
+  it('should keep a percent sign without two hex digits', () => {
+    const value = 'https://www.sweetwater.com/store/search.php?s=ultimate%ears'
+
+    expect(decodePercent(value)).toBe(value)
+  })
+
+  it('should keep the bytes of a Windows-1251 path', () => {
+    const value = 'http%3A%2F%2Fru.wikipedia.org%2Fwiki%2F%C0%EC%E2%F0%EE%F1%E8%E9'
+    const expected = 'http://ru.wikipedia.org/wiki/%C0%EC%E2%F0%EE%F1%E8%E9'
+
+    expect(decodePercent(value)).toBe(expected)
+  })
+
+  it('should decode the valid sequences around an invalid one', () => {
+    const value = 'caf%C3%A9%2F%E0%A4%2Fna%C3%AFve'
+    const expected = 'café/%E0%A4/naïve'
+
+    expect(decodePercent(value)).toBe(expected)
+  })
+
+  it('should decode a four-byte sequence beside a byte no sequence starts with', () => {
+    expect(decodePercent('%F0%9F%98%80%FF')).toBe('😀%FF')
+  })
+
+  it('should keep a sequence cut short at the end', () => {
+    expect(decodePercent('https://example.com/%E2%80')).toBe('https://example.com/%E2%80')
+  })
+
+  it('should keep an overlong encoding and a surrogate', () => {
+    expect(decodePercent('%C0%AF')).toBe('%C0%AF')
+    expect(decodePercent('%ED%A0%80')).toBe('%ED%A0%80')
+  })
+
+  it('should decode an escaped percent sign once', () => {
+    expect(decodePercent('100%25off')).toBe('100%off')
+  })
+
+  it('should keep a plus sign', () => {
+    expect(decodePercent('a+b%20c')).toBe('a+b c')
+  })
+
+  it('should return a value without escapes unchanged', () => {
+    expect(decodePercent('photography')).toBe('photography')
+  })
+})
+
+describe('getSequenceLength', () => {
+  it('should return 1 for an ASCII byte', () => {
+    expect(getSequenceLength(0x41)).toBe(1)
+  })
+
+  it('should return 2 for a lead byte of a two-byte sequence', () => {
+    expect(getSequenceLength(0xc3)).toBe(2)
+  })
+
+  it('should return 3 for a lead byte of a three-byte sequence', () => {
+    expect(getSequenceLength(0xe0)).toBe(3)
+  })
+
+  it('should return 4 for a lead byte of a four-byte sequence', () => {
+    expect(getSequenceLength(0xf0)).toBe(4)
+  })
+
+  it('should return 0 for a continuation byte', () => {
+    expect(getSequenceLength(0x80)).toBe(0)
+  })
+
+  it('should return 0 for a lead byte only an overlong encoding starts with', () => {
+    expect(getSequenceLength(0xc0)).toBe(0)
+  })
+
+  it('should return 0 for a lead byte past U+10FFFF', () => {
+    expect(getSequenceLength(0xf5)).toBe(0)
+  })
+})
+
+describe('toPercentEscape', () => {
+  it('should escape a character in uppercase hex', () => {
+    expect(toPercentEscape('*')).toBe('%2A')
+  })
+
+  it('should pad a character below U+0010 to two digits', () => {
+    expect(toPercentEscape('\t')).toBe('%09')
+  })
+
+  it('should escape a byte of a binary string', () => {
+    expect(toPercentEscape('\xe9')).toBe('%E9')
+  })
+})
+
+describe('decodePath', () => {
+  it('should decode each segment of a path', () => {
+    const value = '/user/%40alice/caf%C3%A9'
+    const expected = '/user/@alice/café'
+
+    expect(decodePath(value)).toBe(expected)
+  })
+
+  it('should keep an encoded slash inside its segment', () => {
+    const value = '/tag/a%2Fb'
+
+    expect(decodePath(value)).toBe(value)
+  })
+
+  it('should keep an encoded percent sign apart from an encoded slash', () => {
+    const value = '/tag/a%252Fb'
+
+    expect(decodePath(value)).toBe(value)
+  })
+
+  it('should write the percent sign of a malformed escape as %25', () => {
+    const value = '/tag/%E0%A4/100%off'
+    const expected = '/tag/%25E0%25A4/100%25off'
+
+    expect(decodePath(value)).toBe(expected)
+  })
+
+  it('should return a path without escapes unchanged', () => {
+    const value = '/blog/feed/'
+
+    expect(decodePath(value)).toBe(value)
+  })
+})
+
+describe('decodeBase64Binary', () => {
+  it('should decode base64 into a binary string', () => {
+    const value = 'aGVsbG8='
+    const expected = 'hello'
+
+    expect(decodeBase64Binary(value)).toBe(expected)
+  })
+
+  it('should decode unpadded base64', () => {
+    const value = 'aGVsbG8'
+    const expected = 'hello'
+
+    expect(decodeBase64Binary(value)).toBe(expected)
+  })
+
+  it('should return undefined for invalid base64', () => {
+    expect(decodeBase64Binary('!!!')).toBeUndefined()
+  })
+})
+
+describe('isUtf8Binary', () => {
+  it('should accept an ASCII binary string', () => {
+    const value = 'https://example.com/feed'
+
+    expect(isUtf8Binary(value)).toBe(true)
+  })
+
+  it('should accept a multi-byte UTF-8 sequence', () => {
+    const value = '\xc4\xa9\xc5\xbe'
+
+    expect(isUtf8Binary(value)).toBe(true)
+  })
+
+  it('should refuse a byte that starts no UTF-8 sequence', () => {
+    const value = 'https://example.com/feed\xfb'
+
+    expect(isUtf8Binary(value)).toBe(false)
+  })
+
+  it('should refuse a truncated UTF-8 sequence', () => {
+    const value = 'https://example.com/\xe3\x82'
+
+    expect(isUtf8Binary(value)).toBe(false)
+  })
+})
+
+describe('decodeBase64', () => {
+  it('should decode base64 into a UTF-8 string', () => {
+    const value = 'xKnFvsO4'
+    const expected = 'ĩžø'
+
+    expect(decodeBase64(value)).toBe(expected)
+  })
+
+  it('should decode ASCII content', () => {
+    const value = 'aHR0cHM6Ly9leGFtcGxlLmNvbQ=='
+    const expected = 'https://example.com'
+
+    expect(decodeBase64(value)).toBe(expected)
+  })
+
+  it('should keep a byte that is not UTF-8 as a percent escape', () => {
+    const value = 'Y2Fm6Q=='
+    const expected = 'caf%E9'
+
+    expect(decodeBase64(value)).toBe(expected)
+  })
+
+  it('should drop a space left in the value', () => {
+    const value = 'aHR0cHM6Ly93d3cuZXhhbXBsZS5vcmcvcnNz '
+    const expected = 'https://www.example.org/rss'
+
+    expect(decodeBase64(value)).toBe(expected)
+  })
+
+  it('should return undefined for invalid base64', () => {
+    expect(decodeBase64('!!!')).toBeUndefined()
+  })
+})
+
+describe('decodeBase64Url', () => {
+  it('should decode base64url with url-safe characters', () => {
+    const value = 'Pz8-Pw'
+    const expected = '??>?'
+
+    expect(decodeBase64Url(value)).toBe(expected)
+  })
+
+  it('should decode underscores as slashes', () => {
+    const value = 'aHR0cHM6Ly9leGFtcGxlLmNvbS9hL2I_cT0x'
+    const expected = 'https://example.com/a/b?q=1'
+
+    expect(decodeBase64Url(value)).toBe(expected)
+  })
+
+  it('should return undefined for invalid input', () => {
+    expect(decodeBase64Url('!!!')).toBeUndefined()
+  })
+})
+
+describe('decodeBase64UrlBinary', () => {
+  it('should decode base64url into a binary string', () => {
+    const value = '_w'
+    const expected = '\xff'
+
+    expect(decodeBase64UrlBinary(value)).toBe(expected)
+  })
+})
+
+describe('encodePathSegment', () => {
+  it('should escape the characters that would open a segment, a query or a fragment', () => {
+    const value = '123/../x?autoplay=1#t'
+    const expected = '123%2F..%2Fx%3Fautoplay=1%23t'
+
+    expect(encodePathSegment(value)).toBe(expected)
+  })
+
+  it('should escape whitespace', () => {
+    const value = 'off\tnow later'
+    const expected = 'off%09now%20later'
+
+    expect(encodePathSegment(value)).toBe(expected)
+  })
+
+  it('should escape a backslash, which a url parser reads as a slash', () => {
+    const value = '..\\..\\x'
+    const expected = '..%5C..%5Cx'
+
+    expect(encodePathSegment(value)).toBe(expected)
+  })
+
+  it('should leave the characters a path segment may hold as written', () => {
+    const value = '35408001@N04:urn=a&b'
+
+    expect(encodePathSegment(value)).toBe(value)
+  })
+
+  it('should leave an already percent-encoded value as written', () => {
+    const value = 'caf%C3%A9'
+
+    expect(encodePathSegment(value)).toBe(value)
+  })
+
+  it('should leave a non-ASCII value as written', () => {
+    const value = 'ニュース'
+
+    expect(encodePathSegment(value)).toBe(value)
+  })
+
+  it('should leave a whole value of two dots as written', () => {
+    expect(encodePathSegment('..')).toBe('..')
+  })
+
+  it('should leave a whole value of one dot as written', () => {
+    expect(encodePathSegment('.')).toBe('.')
+  })
+})
+
+describe('getQueryParam', () => {
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/page??utm_source=feed')
+
+    expect(getQueryParam(value, 'utm_source')).toBe('feed')
+  })
+
+  it('should read a parameter by its name', () => {
+    const value = new URLSearchParams('v=dQw4w9WgXcQ')
+
+    expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
+  })
+
+  it('should read a parameter named in another case', () => {
+    const value = new URLSearchParams('V=dQw4w9WgXcQ')
+
+    expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
+  })
+
+  it('should read a camel-case name written in lowercase', () => {
+    const value = new URLSearchParams('videoid=6331')
+
+    expect(getQueryParam(value, 'videoId')).toBe('6331')
+  })
+
+  it('should return the value as written', () => {
+    const value = new URLSearchParams('ID=AbC')
+
+    expect(getQueryParam(value, 'id')).toBe('AbC')
+  })
+
+  it('should take the first of a parameter repeated across cases', () => {
+    const value = new URLSearchParams('ID=10&id=90')
+
+    expect(getQueryParam(value, 'id')).toBe('10')
+  })
+
+  it('should read the query of a url', () => {
+    const value = new URL('https://example.com/watch?v=dQw4w9WgXcQ#t=30')
+
+    expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
+  })
+
+  it('should read bare query text', () => {
+    expect(getQueryParam('v=dQw4w9WgXcQ&t=30', 't')).toBe('30')
+  })
+
+  it('should read bare query text opening with a question mark', () => {
+    expect(getQueryParam('?v=dQw4w9WgXcQ', 'v')).toBe('dQw4w9WgXcQ')
+  })
+
+  it('should read a string as query text, not as a url', () => {
+    expect(getQueryParam('https://example.com/watch?v=dQw4w9WgXcQ', 'v')).toBeUndefined()
+  })
+
+  it('should trim whitespace around a value', () => {
+    const value = new URLSearchParams('v=%20dQw4w9WgXcQ%0A')
+
+    expect(getQueryParam(value, 'v')).toBe('dQw4w9WgXcQ')
+  })
+
+  it('should read a valueless parameter as missing', () => {
+    const value = new URLSearchParams('live')
+
+    expect(getQueryParam(value, 'live')).toBeUndefined()
+  })
+
+  it('should read a whitespace-only value as missing', () => {
+    const value = new URLSearchParams('v=%20')
+
+    expect(getQueryParam(value, 'v')).toBeUndefined()
+  })
+
+  it('should skip an empty value for the next one of the same name', () => {
+    const value = new URLSearchParams('t=&t=30')
+
+    expect(getQueryParam(value, 't')).toBe('30')
+  })
+
+  it('should return undefined for a missing parameter', () => {
+    const value = new URLSearchParams('v=dQw4w9WgXcQ')
+
+    expect(getQueryParam(value, 'list')).toBeUndefined()
+  })
+
+  it('should return undefined for an undefined source', () => {
+    expect(getQueryParam(undefined, 'v')).toBeUndefined()
+  })
+
+  it('should read the first value as written with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect?url=a%2Bb+c&url=d')
+
+    expect(getQueryParam(value, 'url', { decodeValues: false })).toBe('a%2Bb+c')
+  })
+
+  it('should return an empty first value with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch?live&live=1')
+
+    expect(getQueryParam(value, 'live', { preserveEmptyValues: true })).toBe('')
+  })
+})
+
+const rawQueryCases: Array<[string, Array<string>]> = [
+  [
+    'https://example.com/redirect?url=https%3A%2F%2Fexample.org%2Fa%2Bb',
+    ['https%3A%2F%2Fexample.org%2Fa%2Bb'],
+  ],
+  [
+    'https://example.com/redirect?url=https://example.org/search?q=a+b',
+    ['https://example.org/search?q=a+b'],
+  ],
+  [
+    'https://example.com/redirect?url=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2',
+    ['https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2'],
+  ],
+  [
+    'https://example.com/redirect?url=https://example.org/path?id=1',
+    ['https://example.org/path?id=1'],
+  ],
+  ['https://example.com/redirect?url=https://example.org/100%2', ['https://example.org/100%2']],
+]
+
+describe('getQueryParamValues', () => {
+  it('should read every value of a parameter in any case, in query order', () => {
+    const value = new URLSearchParams('q=rust&Q=wasm&limit=10')
+
+    expect(getQueryParamValues(value, 'q')).toEqual(['rust', 'wasm'])
+  })
+
+  it('should read a bracketed name', () => {
+    const value = new URLSearchParams('list[]=a&LIST[]=b&other=c')
+
+    expect(getQueryParamValues(value, 'list[]')).toEqual(['a', 'b'])
+  })
+
+  it('should read the query of a url', () => {
+    const value = new URL('https://example.com/search?q=rust&q=wasm')
+
+    expect(getQueryParamValues(value, 'q')).toEqual(['rust', 'wasm'])
+  })
+
+  it('should read bare query text', () => {
+    expect(getQueryParamValues('q=rust&q=wasm', 'q')).toEqual(['rust', 'wasm'])
+  })
+
+  it('should decode a UTF-8 escape', () => {
+    const value = new URL('https://example.com/search?q=caf%C3%A9')
+    const expected = ['café']
+
+    expect(getQueryParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should keep a byte of a legacy charset as written', () => {
+    const value = new URL('https://example.com/search?q=caf%E9')
+    const expected = ['caf%E9']
+
+    expect(getQueryParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should keep an escape cut short as written', () => {
+    const value = new URL('https://example.com/search?q=%E0%A4%A8%E0%A4')
+    const expected = ['न%E0%A4']
+
+    expect(getQueryParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should read a plus as a space in a value of a legacy charset', () => {
+    const value = new URL('https://example.com/search?q=cr%E8me+br%FBl%E9e')
+    const expected = ['cr%E8me br%FBl%E9e']
+
+    expect(getQueryParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should keep a byte of a legacy charset as written in bare query text', () => {
+    const value = 'q=caf%E9'
+    const expected = ['caf%E9']
+
+    expect(getQueryParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should trim each value and leave out an empty one', () => {
+    const value = new URLSearchParams('q=%20rust&q=&q=wasm%20')
+
+    expect(getQueryParamValues(value, 'q')).toEqual(['rust', 'wasm'])
+  })
+
+  it('should return an empty array for a missing parameter', () => {
+    const value = new URLSearchParams('limit=10')
+
+    expect(getQueryParamValues(value, 'q')).toHaveLength(0)
+  })
+
+  it('should return an empty array for an undefined source', () => {
+    expect(getQueryParamValues(undefined, 'q')).toHaveLength(0)
+  })
+
+  it.each(rawQueryCases)('should read %s as written with decodeValues off', (url, expected) => {
+    expect(getQueryParamValues(new URL(url), 'url', { decodeValues: false })).toEqual(expected)
+  })
+
+  it('should match the name in any case with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect?URL=a%2Bb&url=c+d')
+
+    expect(getQueryParamValues(value, 'url', { decodeValues: false })).toEqual(['a%2Bb', 'c+d'])
+  })
+
+  it('should match a percent-encoded name with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect?%75rl=a%2Bb')
+
+    expect(getQueryParamValues(value, 'url', { decodeValues: false })).toEqual(['a%2Bb'])
+  })
+
+  it('should trim each value and leave out an empty one with decodeValues off', () => {
+    expect(getQueryParamValues('url= a%2Bb &url=&url', 'url', { decodeValues: false })).toEqual([
+      'a%2Bb',
+    ])
+  })
+
+  it('should read bare query text with a leading ? as written with decodeValues off', () => {
+    expect(getQueryParamValues('?url=a%2Bb+c', 'url', { decodeValues: false })).toEqual(['a%2Bb+c'])
+  })
+
+  it('should read a URLSearchParams source as its toString encodes it with decodeValues off', () => {
+    const value = new URLSearchParams('url=a%2bb%20c&url=100%2')
+
+    expect(getQueryParamValues(value, 'url', { decodeValues: false })).toEqual([
+      'a%2Bb+c',
+      '100%252',
+    ])
+  })
+
+  it('should return an empty array for an undefined source with decodeValues off', () => {
+    expect(getQueryParamValues(undefined, 'url', { decodeValues: false })).toHaveLength(0)
+  })
+
+  it('should keep whitespace around a value with trimValues off', () => {
+    const value = new URL('https://example.com/search?q=%20rust%20')
+
+    expect(getQueryParamValues(value, 'q', { trimValues: false })).toEqual([' rust '])
+  })
+
+  it('should keep an empty value with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/search?q=&q=rust')
+
+    expect(getQueryParamValues(value, 'q', { preserveEmptyValues: true })).toEqual(['', 'rust'])
+  })
+
+  it('should read a valueless flag as an empty value with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch?live')
+
+    expect(getQueryParamValues(value, 'live', { preserveEmptyValues: true })).toEqual([''])
+  })
+
+  it('should keep a value emptied by trimming with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/search?a=%20')
+
+    expect(getQueryParamValues(value, 'a', { preserveEmptyValues: true })).toEqual([''])
+  })
+
+  it('should keep a whitespace value untrimmed with preserveEmptyValues on and trimValues off', () => {
+    const value = new URL('https://example.com/search?a=%20')
+    const options: ParamOptions = { preserveEmptyValues: true, trimValues: false }
+
+    expect(getQueryParamValues(value, 'a', options)).toEqual([' '])
+  })
+
+  it('should read a value as written and untrimmed with decodeValues and trimValues off', () => {
+    const options: ParamOptions = { decodeValues: false, trimValues: false }
+
+    expect(getQueryParamValues('q= a%2Bb+c ', 'q', options)).toEqual([' a%2Bb+c '])
+  })
+
+  it('should read a valueless flag as an empty value with decodeValues off and preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch?live&t=30')
+    const options: ParamOptions = { decodeValues: false, preserveEmptyValues: true }
+
+    expect(getQueryParamValues(value, 'live', options)).toEqual([''])
+  })
+})
+
+describe('getQueryParams', () => {
+  it('should read the first value of each name, keyed by the names passed', () => {
+    const value = new URL('https://example.com/watch?t=30&list=a&list=b')
+    const expected = {
+      t: '30',
+      list: 'a',
+    }
+
+    expect(getQueryParams(value, ['t', 'list'])).toEqual(expected)
+  })
+
+  it('should key a name matched in another case by the name passed', () => {
+    const value = new URLSearchParams('START=90')
+    const expected = { start: '90' }
+
+    expect(getQueryParams(value, ['start'])).toEqual(expected)
+  })
+
+  it('should read bare query text', () => {
+    const value = 'v=dQw4w9WgXcQ&t=30'
+    const expected = { t: '30' }
+
+    expect(getQueryParams(value, ['t'])).toEqual(expected)
+  })
+
+  it('should keep a __proto__ name as an own key', () => {
+    const value = '__proto__=30'
+    const expected: Array<[string, string]> = [['__proto__', '30']]
+    const params = getQueryParams(value, ['__proto__'])
+
+    expect(Object.entries(params)).toEqual(expected)
+  })
+
+  it('should trim each value', () => {
+    const value = new URLSearchParams('t=%2030%20')
+    const expected = { t: '30' }
+
+    expect(getQueryParams(value, ['t'])).toEqual(expected)
+  })
+
+  it('should leave out an empty value', () => {
+    const value = new URLSearchParams('live&t=30')
+    const expected = {
+      t: '30',
+    }
+
+    expect(getQueryParams(value, ['live', 't'])).toEqual(expected)
+  })
+
+  it('should leave out a missing name', () => {
+    const value = new URLSearchParams('t=30')
+    const expected = { t: '30' }
+
+    expect(getQueryParams(value, ['t', 'list'])).toEqual(expected)
+  })
+
+  it('should return an empty record for no names', () => {
+    const value = new URLSearchParams('t=30')
+
+    expect(getQueryParams(value, [])).toEqual({})
+  })
+
+  it('should return an empty record for an undefined source', () => {
+    expect(getQueryParams(undefined, ['t'])).toEqual({})
+  })
+
+  it('should read each value as written with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect?url=a%2Bb&ref=c+d')
+    const expected: Record<string, string> = { url: 'a%2Bb', ref: 'c+d' }
+
+    expect(getQueryParams(value, ['url', 'ref'], { decodeValues: false })).toEqual(expected)
+  })
+
+  it('should map a name with an empty value to an empty string with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch?live&t=30')
+    const expected: Record<string, string> = { live: '', t: '30' }
+
+    expect(getQueryParams(value, ['live', 't'], { preserveEmptyValues: true })).toEqual(expected)
+  })
+})
+
+describe('getFragmentParam', () => {
+  it('should read past a question mark opening the fragment without decoding values', () => {
+    const value = new URL('https://example.com/watch#?t=30')
+
+    expect(getFragmentParam(value, 't', { decodeValues: false })).toBe('30')
+  })
+
+  it('should read the fragment of a url', () => {
+    const value = new URL('https://example.com/watch?t=10#t=30')
+
+    expect(getFragmentParam(value, 't')).toBe('30')
+  })
+
+  it('should read bare fragment text opening with a hash', () => {
+    expect(getFragmentParam('#t=30&x=1', 'x')).toBe('1')
+  })
+
+  it('should read bare fragment text without a hash', () => {
+    expect(getFragmentParam('t=30&x=1', 't')).toBe('30')
+  })
+
+  it('should read a fragment held in search params', () => {
+    const value = new URLSearchParams('t=30')
+
+    expect(getFragmentParam(value, 't')).toBe('30')
+  })
+
+  it('should read a parameter named in another case', () => {
+    expect(getFragmentParam('#T=30', 't')).toBe('30')
+  })
+
+  it('should trim whitespace around a value', () => {
+    expect(getFragmentParam('#t=%2030%20', 't')).toBe('30')
+  })
+
+  it('should read a valueless parameter as missing', () => {
+    expect(getFragmentParam('#autoplay', 'autoplay')).toBeUndefined()
+  })
+
+  it('should return undefined for a url without a fragment', () => {
+    const value = new URL('https://example.com/watch?t=30')
+
+    expect(getFragmentParam(value, 't')).toBeUndefined()
+  })
+
+  it('should return undefined for an undefined source', () => {
+    expect(getFragmentParam(undefined, 't')).toBeUndefined()
+  })
+
+  it('should read the first value as written with decodeValues off', () => {
+    expect(getFragmentParam('#url=a%2Bb+c&url=d', 'url', { decodeValues: false })).toBe('a%2Bb+c')
+  })
+
+  it('should return an empty first value with preserveEmptyValues on', () => {
+    const options: ParamOptions = { preserveEmptyValues: true }
+
+    expect(getFragmentParam('#autoplay&autoplay=1', 'autoplay', options)).toBe('')
+  })
+})
+
+const rawFragmentCases: Array<[string, Array<string>]> = [
+  [
+    'https://example.com/redirect#url=https%3A%2F%2Fexample.org%2Fa%2Bb',
+    ['https%3A%2F%2Fexample.org%2Fa%2Bb'],
+  ],
+  [
+    'https://example.com/redirect#url=https://example.org/search?q=a+b',
+    ['https://example.org/search?q=a+b'],
+  ],
+  [
+    'https://example.com/redirect#url=https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2',
+    ['https%3A%2F%2Fexample.org%2F%3Fa%3D1%26b%3D2'],
+  ],
+  [
+    'https://example.com/redirect#url=https://example.org/path?id=1',
+    ['https://example.org/path?id=1'],
+  ],
+  ['https://example.com/redirect#url=https://example.org/100%2', ['https://example.org/100%2']],
+]
+
+describe('getFragmentParamValues', () => {
+  it('should read every value of a parameter in any case, in fragment order', () => {
+    expect(getFragmentParamValues('#t=30&T=60&x=1', 't')).toEqual(['30', '60'])
+  })
+
+  it('should read the fragment of a url', () => {
+    const value = new URL('https://example.com/watch#t=30&t=60')
+
+    expect(getFragmentParamValues(value, 't')).toEqual(['30', '60'])
+  })
+
+  it('should keep a byte of a legacy charset as written', () => {
+    const value = new URL('https://example.com/search#q=caf%E9')
+    const expected = ['caf%E9']
+
+    expect(getFragmentParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should keep a byte of a legacy charset as written in bare fragment text', () => {
+    const value = '#q=caf%E9'
+    const expected = ['caf%E9']
+
+    expect(getFragmentParamValues(value, 'q')).toEqual(expected)
+  })
+
+  it('should return an empty array for an undefined source', () => {
+    expect(getFragmentParamValues(undefined, 't')).toHaveLength(0)
+  })
+
+  it.each(rawFragmentCases)('should read %s as written with decodeValues off', (url, expected) => {
+    expect(getFragmentParamValues(new URL(url), 'url', { decodeValues: false })).toEqual(expected)
+  })
+
+  it('should match the name in any case with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect#URL=a%2Bb&url=c+d')
+
+    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toEqual(['a%2Bb', 'c+d'])
+  })
+
+  it('should trim each value and leave out an empty one with decodeValues off', () => {
+    expect(getFragmentParamValues('#url= a%2Bb &url=', 'url', { decodeValues: false })).toEqual([
+      'a%2Bb',
+    ])
+  })
+
+  it('should read a URLSearchParams source as its toString encodes it with decodeValues off', () => {
+    const value = new URLSearchParams('url=a%2bb%20c')
+
+    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toEqual(['a%2Bb+c'])
+  })
+
+  it('should return an empty array for a url without a fragment with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect?url=a%2Bb')
+
+    expect(getFragmentParamValues(value, 'url', { decodeValues: false })).toHaveLength(0)
+  })
+
+  it('should keep whitespace around a value with trimValues off', () => {
+    expect(getFragmentParamValues('#t=%2030%20', 't', { trimValues: false })).toEqual([' 30 '])
+  })
+
+  it('should keep an empty value with preserveEmptyValues on', () => {
+    expect(getFragmentParamValues('#t=&t=30', 't', { preserveEmptyValues: true })).toEqual([
+      '',
+      '30',
+    ])
+  })
+
+  it('should read a valueless flag as an empty value with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch#autoplay')
+
+    expect(getFragmentParamValues(value, 'autoplay', { preserveEmptyValues: true })).toEqual([''])
+  })
+
+  it('should keep a whitespace value untrimmed with preserveEmptyValues on and trimValues off', () => {
+    const options: ParamOptions = { preserveEmptyValues: true, trimValues: false }
+
+    expect(getFragmentParamValues('#a=%20', 'a', options)).toEqual([' '])
+  })
+
+  it('should read a value as written and untrimmed with decodeValues and trimValues off', () => {
+    const options: ParamOptions = { decodeValues: false, trimValues: false }
+
+    expect(getFragmentParamValues('#t= a%2Bb ', 't', options)).toEqual([' a%2Bb '])
+  })
+})
+
+describe('getFragmentParams', () => {
+  it('should read the first value of each name, keyed by the names passed', () => {
+    const value = new URL('https://example.com/watch#T=30&x=1&x=2')
+    const expected = {
+      t: '30',
+      x: '1',
+    }
+
+    expect(getFragmentParams(value, ['t', 'x'])).toEqual(expected)
+  })
+
+  it('should read bare fragment text', () => {
+    const value = '#t=30&x=1'
+    const expected = { t: '30' }
+
+    expect(getFragmentParams(value, ['t'])).toEqual(expected)
+  })
+
+  it('should leave out an empty value', () => {
+    const value = '#autoplay&t=30'
+    const expected = {
+      t: '30',
+    }
+
+    expect(getFragmentParams(value, ['autoplay', 't'])).toEqual(expected)
+  })
+
+  it('should return an empty record for an undefined source', () => {
+    expect(getFragmentParams(undefined, ['t'])).toEqual({})
+  })
+
+  it('should read each value as written with decodeValues off', () => {
+    const value = new URL('https://example.com/redirect#url=a%2Bb&ref=c+d')
+    const expected: Record<string, string> = { url: 'a%2Bb', ref: 'c+d' }
+
+    expect(getFragmentParams(value, ['url', 'ref'], { decodeValues: false })).toEqual(expected)
+  })
+
+  it('should map a name with an empty value to an empty string with preserveEmptyValues on', () => {
+    const value = new URL('https://example.com/watch#autoplay&t=30')
+    const expected: Record<string, string> = { autoplay: '', t: '30' }
+
+    expect(getFragmentParams(value, ['autoplay', 't'], { preserveEmptyValues: true })).toEqual(
+      expected,
+    )
+  })
+})
+
+describe('composeQuery', () => {
+  it('should prefix a single parameter with a question mark', () => {
+    const value = { start: '90' }
+    const expected = '?start=90'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should write a number value as its digits', () => {
+    const value = {
+      width: 640,
+      height: 360,
+    }
+    const expected = '?width=640&height=360'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should join several parameters in the order given', () => {
+    const value = {
+      start: '90',
+      list: 'PLabc',
+      index: '4',
+    }
+    const expected = '?start=90&list=PLabc&index=4'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should write a name valued true as a bare flag', () => {
+    const value = {
+      'BazaR/rss': true,
+      id: '3',
+    } as const
+    const expected = '?BazaR/rss&id=3'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should keep a slash, an at sign and a non-ASCII character as written', () => {
+    const value = {
+      clipt: 'a/b',
+      user_id: '17367418@N03',
+      title: 'zürich',
+    }
+    const expected = '?clipt=a/b&user_id=17367418@N03&title=zürich'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape a percent sign in a value, so a decoded escape is not decoded twice', () => {
+    const value = { media_url: 'https://example.com/a%2Cb.mp3' }
+    const expected = '?media_url=https://example.com/a%252Cb.mp3'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape a plus sign in a value, so it is not read back as a space', () => {
+    const value = { tags: 'c++' }
+    const expected = '?tags=c%2B%2B'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape an ampersand, a hash and whitespace in a value', () => {
+    const value = { vid: 'a&b=1#c d\te' }
+    const expected = '?vid=a%26b=1%23c%20d%09e'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape an ampersand, a hash, a percent sign, a plus sign and whitespace in a name', () => {
+    const value = { 'a&b#c d%e+f': '1' }
+    const expected = '?a%26b%23c%20d%25e%2Bf=1'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should leave out a parameter whose value is empty', () => {
+    const value = {
+      start: '90',
+      theme: '',
+    }
+    const expected = '?start=90'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should keep a zero value', () => {
+    const value = { start: 0 }
+    const expected = '?start=0'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should return an empty string when every value is empty', () => {
+    const value = { theme: '' }
+
+    expect(composeQuery(value)).toBe('')
+  })
+
+  it('should return an empty string for an empty record', () => {
+    expect(composeQuery({})).toBe('')
+  })
+
+  it('should return an empty string when nothing is passed', () => {
+    expect(composeQuery()).toBe('')
+  })
+})
+
+describe('resolveFeedScheme', () => {
   it('should convert feed:// to https://', () => {
     const value = 'feed://example.com/rss.xml'
     const expected = 'https://example.com/rss.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert rss:// to https://', () => {
     const value = 'rss://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert pcast:// to https://', () => {
     const value = 'pcast://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itpc:// to https://', () => {
     const value = 'itpc://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert podcast:// to https://', () => {
     const value = 'podcast://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap feed:https:// to https://', () => {
     const value = 'feed:https://example.com/rss.xml'
     const expected = 'https://example.com/rss.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap feed:http:// to http://', () => {
     const value = 'feed:http://example.com/rss.xml'
     const expected = 'http://example.com/rss.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap rss:https:// to https://', () => {
     const value = 'rss:https://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap pcast:https:// to https://', () => {
     const value = 'pcast:https://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap itpc:http:// to http://', () => {
     const value = 'itpc:http://example.com/podcast.xml'
     const expected = 'http://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap podcast:https:// to https://', () => {
     const value = 'podcast:https://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert podcasts:// to https://', () => {
     const value = 'podcasts://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap podcasts:https:// to https://', () => {
     const value = 'podcasts:https://example.com/feed.xml'
     const expected = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itms:// to https://', () => {
     const value = 'itms://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itms-pcast:// to https://', () => {
     const value = 'itms-pcast://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itms-pcasts:// to https://', () => {
     const value = 'itms-pcasts://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itms-podcast:// to https://', () => {
     const value = 'itms-podcast://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should convert itms-podcasts:// to https://', () => {
     const value = 'itms-podcasts://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should unwrap itms-podcast:https:// to https://', () => {
     const value = 'itms-podcast:https://example.com/podcast.xml'
     const expected = 'https://example.com/podcast.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should return https URLs unchanged', () => {
     const value = 'https://example.com/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(value)
+    expect(resolveFeedScheme(value)).toBe(value)
   })
 
   it('should return http URLs unchanged', () => {
     const value = 'http://example.com/rss.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(value)
+    expect(resolveFeedScheme(value)).toBe(value)
   })
 
   it('should return non-feed URLs starting with feed-scheme letters unchanged', () => {
-    expect(resolveFeedProtocol('ftp://example.com/feed.xml')).toBe('ftp://example.com/feed.xml')
-    expect(resolveFeedProtocol('irc://irc.example.com/feeds')).toBe('irc://irc.example.com/feeds')
-    expect(resolveFeedProtocol('feeds.example.com/rss')).toBe('feeds.example.com/rss')
-    expect(resolveFeedProtocol('podcasts.example.com/feed')).toBe('podcasts.example.com/feed')
-    expect(resolveFeedProtocol('rss.example.com/feed')).toBe('rss.example.com/feed')
+    expect(resolveFeedScheme('ftp://example.com/feed.xml')).toBe('ftp://example.com/feed.xml')
+    expect(resolveFeedScheme('irc://irc.example.com/feeds')).toBe('irc://irc.example.com/feeds')
+    expect(resolveFeedScheme('feeds.example.com/rss')).toBe('feeds.example.com/rss')
+    expect(resolveFeedScheme('podcasts.example.com/feed')).toBe('podcasts.example.com/feed')
+    expect(resolveFeedScheme('rss.example.com/feed')).toBe('rss.example.com/feed')
   })
 
   it('should return absolute path URLs unchanged', () => {
     const value = '/path/to/feed'
 
-    expect(resolveFeedProtocol(value)).toBe(value)
+    expect(resolveFeedScheme(value)).toBe(value)
   })
 
   it('should return relative path URLs unchanged', () => {
     const value = 'relative/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(value)
+    expect(resolveFeedScheme(value)).toBe(value)
   })
 
   it('should handle feed URLs with paths and query params', () => {
     const value = 'feed://example.com/path/to/feed?format=rss'
     const expected = 'https://example.com/path/to/feed?format=rss'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should handle feed URLs with ports', () => {
     const value = 'feed://example.com:8080/feed.xml'
     const expected = 'https://example.com:8080/feed.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
-  it('should handle uppercase feed protocols', () => {
-    expect(resolveFeedProtocol('FEED://example.com/rss.xml')).toBe('https://example.com/rss.xml')
-    expect(resolveFeedProtocol('Feed://example.com/rss.xml')).toBe('https://example.com/rss.xml')
-    expect(resolveFeedProtocol('FEED:https://example.com/rss.xml')).toBe(
+  it('should handle uppercase feed schemes', () => {
+    expect(resolveFeedScheme('FEED://example.com/rss.xml')).toBe('https://example.com/rss.xml')
+    expect(resolveFeedScheme('Feed://example.com/rss.xml')).toBe('https://example.com/rss.xml')
+    expect(resolveFeedScheme('FEED:https://example.com/rss.xml')).toBe(
       'https://example.com/rss.xml',
     )
-    expect(resolveFeedProtocol('RSS://example.com/feed.xml')).toBe('https://example.com/feed.xml')
-    expect(resolveFeedProtocol('PCAST://example.com/podcast.xml')).toBe(
+    expect(resolveFeedScheme('RSS://example.com/feed.xml')).toBe('https://example.com/feed.xml')
+    expect(resolveFeedScheme('PCAST://example.com/podcast.xml')).toBe(
       'https://example.com/podcast.xml',
     )
   })
 
-  it('should handle mixed case in wrapped URL protocol', () => {
-    expect(resolveFeedProtocol('feed:HTTPS://example.com/rss.xml')).toBe(
+  it('should handle mixed case in wrapped URL scheme', () => {
+    expect(resolveFeedScheme('feed:HTTPS://example.com/rss.xml')).toBe(
       'HTTPS://example.com/rss.xml',
     )
-    expect(resolveFeedProtocol('feed:Http://example.com/rss.xml')).toBe(
-      'Http://example.com/rss.xml',
-    )
+    expect(resolveFeedScheme('feed:Http://example.com/rss.xml')).toBe('Http://example.com/rss.xml')
   })
 
   it('should return empty string unchanged', () => {
-    expect(resolveFeedProtocol('')).toBe('')
+    expect(resolveFeedScheme('')).toBe('')
   })
 
   it('should return malformed feed URL unchanged', () => {
     const value = 'feed:example.com'
 
-    expect(resolveFeedProtocol(value)).toBe(value)
+    expect(resolveFeedScheme(value)).toBe(value)
   })
 
   it('should handle feed URLs with authentication', () => {
     const value = 'feed://user:pass@example.com/rss.xml'
     const expected = 'https://user:pass@example.com/rss.xml'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
   it('should handle feed URLs with hash fragment', () => {
     const value = 'feed://example.com/rss.xml#latest'
     const expected = 'https://example.com/rss.xml#latest'
 
-    expect(resolveFeedProtocol(value)).toBe(expected)
+    expect(resolveFeedScheme(value)).toBe(expected)
   })
 
-  it('should use fallbackProtocol for feed:// URLs', () => {
-    expect(resolveFeedProtocol('feed://example.com/feed', 'http')).toBe('http://example.com/feed')
-    expect(resolveFeedProtocol('rss://example.com/feed', 'http')).toBe('http://example.com/feed')
+  it('should use the fallback scheme for feed:// URLs', () => {
+    expect(resolveFeedScheme('feed://example.com/feed', 'http')).toBe('http://example.com/feed')
+    expect(resolveFeedScheme('rss://example.com/feed', 'http')).toBe('http://example.com/feed')
   })
 
-  it('should ignore fallbackProtocol for wrapped URLs with explicit protocol', () => {
-    expect(resolveFeedProtocol('feed:https://example.com/feed', 'http')).toBe(
+  it('should ignore the fallback scheme for wrapped URLs with explicit scheme', () => {
+    expect(resolveFeedScheme('feed:https://example.com/feed', 'http')).toBe(
       'https://example.com/feed',
     )
-    expect(resolveFeedProtocol('feed:http://example.com/feed', 'https')).toBe(
+    expect(resolveFeedScheme('feed:http://example.com/feed', 'https')).toBe(
       'http://example.com/feed',
     )
   })
 })
 
-describe('fixMalformedProtocol', () => {
+describe('fixMalformedScheme', () => {
   const leadingSlashCases: Array<[string, string]> = [
     ['/http://example.com', 'http://example.com'],
     ['/https://example.com', 'https://example.com'],
   ]
 
-  it.each(leadingSlashCases)(
-    'should strip leading slash before protocol (%s)',
-    (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
-    },
-  )
+  it.each(leadingSlashCases)('should strip leading slash before scheme (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
 
-  const protocolTypoCases: Array<[string, string]> = [
+  const schemeTypoCases: Array<[string, string]> = [
     ['htp://example.com', 'http://example.com'],
     ['htps://example.com', 'https://example.com'],
     ['hhttps://example.com', 'https://example.com'],
@@ -598,8 +2186,29 @@ describe('fixMalformedProtocol', () => {
     ['ttp://example.com', 'http://example.com'],
   ]
 
-  it.each(protocolTypoCases)('should fix protocol typos (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(schemeTypoCases)('should fix scheme typos (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const encodedSpaceCases: Array<[string, string]> = [
+    ['http://%20www.example.com/coop', 'http://www.example.com/coop'],
+    ['http://%C2%A0example.com/', 'http://example.com/'],
+    ['http://%20https://itunes.apple.com/app/id1230', 'https://itunes.apple.com/app/id1230'],
+    ['http://%20https//www.example.com/store/', 'https://www.example.com/store/'],
+    ['http://%20%20example.com', 'http://example.com'],
+  ]
+
+  it.each(encodedSpaceCases)(
+    'should drop a percent-encoded space after the scheme (%s)',
+    (value, expected) => {
+      expect(fixMalformedScheme(value)).toBe(expected)
+    },
+  )
+
+  it('should keep a percent-encoded space later in the url', () => {
+    const value = 'https://example.com/%20page?q=a%20b'
+
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
   const wrongSeparatorCases: Array<[string, string]> = [
@@ -610,9 +2219,9 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(wrongSeparatorCases)(
-    'should fix wrong separators after protocol (%s)',
+    'should fix wrong separators after scheme (%s)',
     (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
+      expect(fixMalformedScheme(value)).toBe(expected)
     },
   )
 
@@ -623,8 +2232,8 @@ describe('fixMalformedProtocol', () => {
     ['https:/example.com/feed', 'https://example.com/feed'],
   ]
 
-  it.each(singleSlashCases)('should fix single slash after protocol (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(singleSlashCases)('should fix single slash after scheme (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
   const repeatedColonAndSlashCases: Array<[string, string]> = [
@@ -639,19 +2248,37 @@ describe('fixMalformedProtocol', () => {
   it.each(repeatedColonAndSlashCases)(
     'should fix multiple colons and slashes (%s)',
     (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
+      expect(fixMalformedScheme(value)).toBe(expected)
     },
   )
 
   const leadingJunkCases: Array<[string, string]> = [
     ['http://./example.com', 'http://example.com'],
-    ['http://,example.com', 'http://example.com'],
     ['https://...example.com', 'https://example.com'],
   ]
 
-  it.each(leadingJunkCases)('should remove leading junk after protocol (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(leadingJunkCases)('should remove leading junk after scheme (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
+
+  it('should keep a comma after a double slash that may hold the first host letter', () => {
+    const value = 'https://,cexample.com/'
+
+    expect(fixMalformedScheme(value)).toBe(value)
+  })
+
+  const brokenSlashEscapeUrls: Array<string> = [
+    'https:/,cexample.com/',
+    'https:/.example.com/',
+    'http://https:/,cexample.com/',
+  ]
+
+  it.each(brokenSlashEscapeUrls)(
+    'should keep a comma or dot after a single slash that may hold the first host letter (%s)',
+    (value) => {
+      expect(fixMalformedScheme(value)).toBe(value)
+    },
+  )
 
   const placeholderCases: Array<[string, string]> = [
     ['http(s)://example.com', 'https://example.com'],
@@ -659,10 +2286,10 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(placeholderCases)('should fix placeholder syntax (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
-  const splitProtocolCases: Array<[string, string]> = [
+  const splitSchemeCases: Array<[string, string]> = [
     ['http:s//example.com', 'https://example.com'],
     ['https:s//example.com', 'https://example.com'],
     ['ht:tps//example.com', 'https://example.com'],
@@ -671,12 +2298,9 @@ describe('fixMalformedProtocol', () => {
     ['ht:tp//example.com', 'http://example.com'],
   ]
 
-  it.each(splitProtocolCases)(
-    'should fix colon within protocol letters (%s)',
-    (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
-    },
-  )
+  it.each(splitSchemeCases)('should fix colon within scheme letters (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
 
   const doubledPrefixCases: Array<[string, string]> = [
     ['http:http://example.com', 'http://example.com'],
@@ -686,8 +2310,8 @@ describe('fixMalformedProtocol', () => {
     ['http::http://example.com', 'http://example.com'],
   ]
 
-  it.each(doubledPrefixCases)('should fix double protocol prefix (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(doubledPrefixCases)('should fix double scheme prefix (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
   const misplacedWwwCases: Array<[string, string]> = [
@@ -695,8 +2319,8 @@ describe('fixMalformedProtocol', () => {
     ['https:www.//example.com', 'https://www.example.com'],
   ]
 
-  it.each(misplacedWwwCases)('should fix misplaced www after protocol (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(misplacedWwwCases)('should fix misplaced www after scheme (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
   const missingWwwDotCases: Array<[string, string]> = [
@@ -705,10 +2329,10 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(missingWwwDotCases)('should fix missing dot after www (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
-  const nestedProtocolCases: Array<[string, string]> = [
+  const nestedSchemeCases: Array<[string, string]> = [
     ['http://https//example.com', 'https://example.com'],
     ['http://https/example.com', 'https://example.com'],
     ['https://https//example.com', 'https://example.com'],
@@ -722,8 +2346,8 @@ describe('fixMalformedProtocol', () => {
     ['httpss://htps://example.com', 'https://example.com'],
   ]
 
-  it.each(nestedProtocolCases)('should fix nested double protocols (%s)', (value, expected) => {
-    expect(fixMalformedProtocol(value)).toBe(expected)
+  it.each(nestedSchemeCases)('should fix nested double schemes (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
   })
 
   const strayColonCases: Array<[string, string]> = [
@@ -733,9 +2357,9 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(strayColonCases)(
-    'should fix stray colon after protocol slashes (%s)',
+    'should fix stray colon after scheme slashes (%s)',
     (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
+      expect(fixMalformedScheme(value)).toBe(expected)
     },
   )
 
@@ -746,9 +2370,9 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(portCases)(
-    'should preserve port numbers when fixing protocol typos (%s)',
+    'should preserve port numbers when fixing scheme typos (%s)',
     (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
+      expect(fixMalformedScheme(value)).toBe(expected)
     },
   )
 
@@ -759,23 +2383,23 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(queryStringCases)(
-    'should preserve query strings when fixing protocol typos (%s)',
+    'should preserve query strings when fixing scheme typos (%s)',
     (value, expected) => {
-      expect(fixMalformedProtocol(value)).toBe(expected)
+      expect(fixMalformedScheme(value)).toBe(expected)
     },
   )
 
-  const protocolInPathUrls: Array<string> = [
+  const schemeInPathUrls: Array<string> = [
     'http://example.com/path/http://file',
     'https://example.com/redirect?url=http://other.com',
     'http://example.com/api/https://callback',
   ]
 
-  it.each(protocolInPathUrls)('should not modify protocol-like strings in path (%s)', (value) => {
-    expect(fixMalformedProtocol(value)).toBe(value)
+  it.each(schemeInPathUrls)('should not modify scheme-like strings in path (%s)', (value) => {
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
-  const protocolLikeHostnameUrls: Array<string> = [
+  const schemeLikeHostnameUrls: Array<string> = [
     'https://tp.srgssr.ch/p/srf/embed',
     'https://ps.w.org/plugin/icon.png',
     'http://tp.media/x',
@@ -785,14 +2409,14 @@ describe('fixMalformedProtocol', () => {
     'https://ps.tp.example.com/a',
   ]
 
-  it.each(protocolLikeHostnameUrls)(
-    'should not mistake a leading hostname label for a protocol (%s)',
+  it.each(schemeLikeHostnameUrls)(
+    'should not mistake a leading hostname label for a scheme (%s)',
     (value) => {
-      expect(fixMalformedProtocol(value)).toBe(value)
+      expect(fixMalformedScheme(value)).toBe(value)
     },
   )
 
-  const protocolLikePathUrls: Array<string> = [
+  const schemeLikePathUrls: Array<string> = [
     '/hp/support',
     '/tp/feed.xml',
     '/http/feed.xml',
@@ -801,25 +2425,68 @@ describe('fixMalformedProtocol', () => {
     '/tps/tps/feed',
   ]
 
-  it.each(protocolLikePathUrls)(
-    'should not mistake a relative path segment for a protocol (%s)',
+  it.each(schemeLikePathUrls)(
+    'should not mistake a relative path segment for a scheme (%s)',
     (value) => {
-      expect(fixMalformedProtocol(value)).toBe(value)
+      expect(fixMalformedScheme(value)).toBe(value)
     },
   )
 
-  const protocolLikePortHostUrls: Array<string> = [
+  const schemeLikeSingleLabelHostUrls: Array<string> = [
+    'http://hp/support',
+    'http://ssh/feed.xml',
+    'https://sh/x',
+  ]
+
+  it.each(schemeLikeSingleLabelHostUrls)(
+    'should not mistake a single-label host for a doubled scheme (%s)',
+    (value) => {
+      expect(fixMalformedScheme(value)).toBe(value)
+    },
+  )
+
+  const schemeLikeDoubleSlashPathUrls: Array<string> = ['hp//x', 'hh//x']
+
+  it.each(schemeLikeDoubleSlashPathUrls)(
+    'should not mistake a path with a double slash for a scheme (%s)',
+    (value) => {
+      expect(fixMalformedScheme(value)).toBe(value)
+    },
+  )
+
+  const schemeLikePortHostUrls: Array<string> = [
     'http://tps:8080/feed',
     'http://php:8080/feed',
     'http://sh:8080/feed',
   ]
 
-  it.each(protocolLikePortHostUrls)(
-    'should not mistake a host with a port for a doubled protocol (%s)',
+  it.each(schemeLikePortHostUrls)(
+    'should not mistake a host with a port for a doubled scheme (%s)',
     (value) => {
-      expect(fixMalformedProtocol(value)).toBe(value)
+      expect(fixMalformedScheme(value)).toBe(value)
     },
   )
+
+  const schemeLikeUsernameUrls: Array<string> = [
+    'https://http:secret@example.com/feed',
+    'https://ps:secret@example.com/feed',
+    'https://http=user@example.com/feed',
+    'https://https=user@example.com/feed',
+  ]
+
+  it.each(schemeLikeUsernameUrls)(
+    'should not mistake a username for a doubled scheme (%s)',
+    (value) => {
+      expect(fixMalformedScheme(value)).toBe(value)
+    },
+  )
+
+  it('should fix a nested double scheme before credentials', () => {
+    const value = 'http://https://user:secret@example.com/feed'
+    const expected = 'https://user:secret@example.com/feed'
+
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
 
   const nonHttpUrls: Array<string> = [
     'ftp://example.com/file',
@@ -829,8 +2496,8 @@ describe('fixMalformedProtocol', () => {
     'tel:+1234567890',
   ]
 
-  it.each(nonHttpUrls)('should preserve non-HTTP protocols unchanged (%s)', (value) => {
-    expect(fixMalformedProtocol(value)).toBe(value)
+  it.each(nonHttpUrls)('should preserve non-HTTP schemes unchanged (%s)', (value) => {
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
   const validUrls: Array<string> = [
@@ -844,87 +2511,865 @@ describe('fixMalformedProtocol', () => {
   ]
 
   it.each(validUrls)('should preserve valid URLs unchanged (%s)', (value) => {
-    expect(fixMalformedProtocol(value)).toBe(value)
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
   it('should return empty string unchanged', () => {
-    expect(fixMalformedProtocol('')).toBe('')
+    expect(fixMalformedScheme('')).toBe('')
   })
 })
 
-describe('addMissingProtocol', () => {
-  it('should add protocol to a bare IPv6 host', () => {
+describe('fixMalformedHost', () => {
+  it('should drop an empty port', () => {
+    const value = 'https://www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep a port', () => {
+    const value = 'https://www.example.com:8080/ep.mp3'
+    const expected = 'https://www.example.com:8080/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a closing paren after the host', () => {
+    const value = 'https://www.example.org)/'
+    const expected = 'https://www.example.org/'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a comma after the host', () => {
+    const value = 'http://example.com,/'
+    const expected = 'http://example.com/'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a quote after the host', () => {
+    const value = "https://example.com'/feed"
+    const expected = 'https://example.com/feed'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an ampersand after the host', () => {
+    const value = 'https://example.com&/feed'
+    const expected = 'https://example.com/feed'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a run of trailing punctuation after the host', () => {
+    const value = "https://example.com),'/feed"
+    const expected = 'https://example.com/feed'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop trailing punctuation from a host that ends the url', () => {
+    const value = 'https://example.com)'
+    const expected = 'https://example.com'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should collapse doubled dots in the host', () => {
+    const value = 'http://www..example.org/feed'
+    const expected = 'http://www.example.org/feed'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep a run of three dots ending the host', () => {
+    const value = 'https://www.example...'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a run of three dots ending a host before the path', () => {
+    const value = 'https://example.co.j.../feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a run of three dots inside the host', () => {
+    const value = 'http://Remember...example'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a run of three dots opening the host', () => {
+    const value = 'https://...example.com/'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a host whose doubled dot repair would end it in a dot', () => {
+    const value = 'https://www.example../feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a host whose trailing punctuation repair would end it in a dot', () => {
+    const value = 'https://example.com.)/feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a final dot written by the publisher', () => {
+    const value = 'https://example.com./feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should drop a leading dot from the host', () => {
+    const value = 'http://.example.com/x'
+    const expected = 'http://example.com/x'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should repair the host of a scheme-relative url', () => {
+    const value = '//example.com)/feed'
+    const expected = '//example.com/feed'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should repair the host after a username', () => {
+    const value = 'https://user@.example.com/'
+    const expected = 'https://user@example.com/'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep the path, query and fragment as written', () => {
+    const value = "https://example.com/a)/b..c?q=d,#e'"
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a host carried in the query', () => {
+    const value = 'https://example.com/?url=https://www..example.org)/'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a leading comma that may be a broken escape', () => {
+    const value = 'https://,cexample.com/'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a label starting with a hyphen', () => {
+    const value = 'https://-example.com/'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep an entity closing the host', () => {
+    const value = 'https://example.com&amp;/feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a host made only of punctuation', () => {
+    const value = 'http://)/feed'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a relative path', () => {
+    const value = '/feed)/item..1'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a valid url', () => {
+    const value = 'https://user:secret@www.example.com:8080/feed?a=1#top'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should read 200 KB of dots in a host', () => {
+    const value = `https://www${'.'.repeat(200_000)}example.com/`
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should repair 200 KB of closing parens after a host', () => {
+    const value = `https://example.com${')'.repeat(200_000)}/`
+
+    expect(fixMalformedHost(value)).toBe('https://example.com/')
+  })
+})
+
+describe('fixMalformedQuery', () => {
+  it('should keep a nested url whose scheme follows digits in its run', () => {
+    const value = 'https://example.com/a?u=1https://b.com/c?d=1'
+
+    expect(fixMalformedQuery(value)).toBe(value)
+  })
+
+  it('should repair a url holding a long letter run', () => {
+    const value = `https://example.com/${'a'.repeat(200000)}?a=1?b=2`
+
+    expect(fixMalformedQuery(value)).toBe(`https://example.com/${'a'.repeat(200000)}?a=1&b=2`)
+  })
+
+  describe('ampersand glued onto the path', () => {
+    it('should open the query at the first pair', () => {
+      const value = 'https://example.com/v/abc123&hl=en&fs=1'
+      const expected = 'https://example.com/v/abc123?hl=en&fs=1'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should join a later query to the opened one', () => {
+      const value = 'https://example.com/v/abc123&hl=en&fs=1?rel=0'
+      const expected = 'https://example.com/v/abc123?hl=en&fs=1&rel=0'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should open an empty query at a trailing ampersand', () => {
+      const value = 'https://example.com/v/abc123&'
+      const expected = 'https://example.com/v/abc123?'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should open the query at a name with no value', () => {
+      const value = 'https://example.com/v/abc123&feature'
+      const expected = 'https://example.com/v/abc123?feature'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should open the query at a bare word a pair follows', () => {
+      const value = 'https://example.com/v/abc123&feature&hl=en'
+      const expected = 'https://example.com/v/abc123?feature&hl=en'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should drop an ampersand directly before the query', () => {
+      const value = 'https://example.com/v/abc123&?rel=0'
+      const expected = 'https://example.com/v/abc123?rel=0'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should repair a scheme-relative url', () => {
+      const value = '//example.com/embed/abc123&t=6s'
+      const expected = '//example.com/embed/abc123?t=6s'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should keep the fragment', () => {
+      const value = 'https://example.com/embed/abc123&autoplay=1#t=30'
+      const expected = 'https://example.com/embed/abc123?autoplay=1#t=30'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should join the query after a name with no value', () => {
+      const value = 'https://example.com/embed/abc123&t?autoplay=0&loop=1'
+      const expected = 'https://example.com/embed/abc123?t&autoplay=0&loop=1'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should leave an ampersand inside a slug alone', () => {
+      const value = 'https://example.com/company/pack-&-cool-ltd'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave an ampersand in a folder name before a file alone', () => {
+      const value = 'https://example.com/x/a&b/img.jpg'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should still open the query at a slug followed by a pair', () => {
+      const value = 'https://example.com/company/pack-&utm_source=feed'
+      const expected = 'https://example.com/company/pack-?utm_source=feed'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should leave an ampersand in the credentials alone', () => {
+      const value = 'https://user&name@example.com/feed'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave an ampersand in a url with no path alone', () => {
+      const value = 'https://example.com:8080&a=1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should return its own output unchanged', () => {
+      const value = 'https://example.com/v/abc123?hl=en&fs=1&rel=0'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('question mark inside a value', () => {
+    it('should turn it into an ampersand', () => {
+      const value = 'https://example.com/embed/abc123?list=PL123?ecver=2'
+      const expected = 'https://example.com/embed/abc123?list=PL123&ecver=2'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should turn every one into an ampersand', () => {
+      const value = 'https://example.com/player?a=1?b=2?c=3'
+      const expected = 'https://example.com/player?a=1&b=2&c=3'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should leave a question mark in the fragment alone', () => {
+      const value = 'https://example.com/player?a=1#b?c=2'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('question mark inside a fragment pair', () => {
+    it('should turn it into an ampersand', () => {
+      const value = 'https://example.com/embed/abc123#t=98?wmode=opaque'
+      const expected = 'https://example.com/embed/abc123#t=98&wmode=opaque'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should repair it behind a well-formed query', () => {
+      const value = 'https://example.com/player?a=1#t=1?b=2'
+      const expected = 'https://example.com/player?a=1#t=1&b=2'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should repair it behind a query glued onto the path', () => {
+      const value = 'https://example.com/embed/abc123&autoplay=1#t=30?rel=0'
+      const expected = 'https://example.com/embed/abc123?autoplay=1#t=30&rel=0'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should keep the question mark that opens the fragment', () => {
+      const value = 'https://example.com/embed/#?secret=abc123#?secret=def456'
+      const expected = 'https://example.com/embed/#?secret=abc123#&secret=def456'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should leave a nested url in the fragment alone', () => {
+      const value = 'https://example.com/viewer#panorama=https://example.org/a.jpg?b=1?c=2'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('question mark after a name with no value', () => {
+    it('should leave it alone', () => {
+      const value = 'https://example.com/document/d/abc123/pub?embedded?start=false&loop=false'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave a doubled question mark alone', () => {
+      const value = 'https://example.com/embed/abc123??list=TL123&rel=0'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('whitespace in place of an ampersand', () => {
+    it('should turn it into an ampersand', () => {
+      const value = 'https://example.com/video/123?h=abc123 portrait=0&color=fff'
+      const expected = 'https://example.com/video/123?h=abc123&portrait=0&color=fff'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should turn a run of whitespace into one ampersand', () => {
+      const value = 'https://example.com/video/123?h=abc123 \n portrait=0'
+      const expected = 'https://example.com/video/123?h=abc123&portrait=0'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should repair it in a query glued onto the path', () => {
+      const value = 'https://example.com/v/abc123&hl=en fs=1'
+      const expected = 'https://example.com/v/abc123?hl=en&fs=1'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should leave whitespace inside a value that no parameter follows alone', () => {
+      const value = 'https://example.com/player?fonts=Arial Black&skin=f6f6f6'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave whitespace in the fragment alone', () => {
+      const value = 'https://example.com/player?id=123#t=1 start=2'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('slash closing a value', () => {
+    it('should drop it before the next pair', () => {
+      const value = 'https://example.com/slideshow?set_id=123/&text='
+      const expected = 'https://example.com/slideshow?set_id=123&text='
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should drop it at the end of the query', () => {
+      const value = 'https://example.com/player.swf?clip_id=123//'
+      const expected = 'https://example.com/player.swf?clip_id=123'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should drop it before the fragment', () => {
+      const value = 'https://example.com/player.swf?clip_id=123/#t=30'
+      const expected = 'https://example.com/player.swf?clip_id=123#t=30'
+
+      expect(fixMalformedQuery(value)).toBe(expected)
+    })
+
+    it('should keep the closing slash of a value that holds a path', () => {
+      const value = 'https://example.com/player?path=albums/2024/'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave a slash in the path alone', () => {
+      const value = 'https://example.com/feed/'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('nested url', () => {
+    it('should leave the query of a url held in a value alone', () => {
+      const value = 'https://example.com/frame?url=http://example.org/a?b=1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave the query of a bare nested url alone', () => {
+      const value = 'https://example.com/player/?http://example.org/a.swf?url=x&color=1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave the query of a url with a percent-encoded colon alone', () => {
+      const value =
+        'https://example.com/player/?url=https%3A//example.org/tracks/1?secret_token=s-1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave the query of a url with percent-encoded slashes alone', () => {
+      const value =
+        'https://example.com/player/?url=https%3A%2F%2Fexample.org/tracks/1?secret_token=s-1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave an ampersand after a nested url in the path alone', () => {
+      const value = 'https://example.com/https://example.org/a&b=1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave the query of a scheme-relative url held in a value alone', () => {
+      const value = 'https://example.com/player/?url=//example.org/tracks/1?secret_token=s-1'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave whitespace and slashes in a query carrying a url alone', () => {
+      const value = 'https://example.com/player/?url=https%3A//example.org/tracks/1/ visual=true'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('well-formed urls', () => {
+    const wellFormedUrls = [
+      'https://example.com/feed?format=rss&page=2',
+      'https://example.com/feed',
+      '/path/to/feed?a=1',
+      '',
+    ]
+
+    it.each(wellFormedUrls)('should return %s unchanged', (value) => {
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  describe('value that is not an http url', () => {
+    it('should leave a data url alone', () => {
+      const value = 'data:text/html,a&b?c=d?e'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+
+    it('should leave a relative path alone', () => {
+      const value = '/v/abc123&hl=en'
+
+      expect(fixMalformedQuery(value)).toBe(value)
+    })
+  })
+
+  it('should repair 200 KB of question marks', () => {
+    const value = `https://example.com/player?a=1${'?b=2'.repeat(50_000)}`
+
+    expect(fixMalformedQuery(value)).toBe(`https://example.com/player?a=1${'&b=2'.repeat(50_000)}`)
+  })
+
+  it('should read 200 KB of whitespace and slashes', () => {
+    const value = `https://example.com/player?a=${' '.repeat(100_000)}${'=x/'.repeat(30_000)}`
+
+    expect(fixMalformedQuery(value)).toBe(
+      `https://example.com/player?a=${' '.repeat(100_000)}${'=x/'.repeat(29_999)}=x`,
+    )
+  })
+})
+
+describe('fixEscapedAmpersands', () => {
+  it('should fix an escaped ampersand', () => {
+    const value = 'https://example.com/embed?id=1&amp;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an ampersand escaped twice', () => {
+    const value = 'https://example.com/embed?id=1&amp;amp;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference with a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&%23038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an escaped numeric ampersand reference with a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&amp;%23038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&#038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference without leading zeros', () => {
+    const value = 'https://example.com/embed?id=1&#38;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix an escaped numeric ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&amp;#038;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a numeric ampersand reference without leading zeros and a percent-encoded hash', () => {
+    const value = 'https://example.com/embed?id=1&%2338;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a hexadecimal ampersand reference', () => {
+    const value = 'https://example.com/embed?id=1&#x26;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should fix a hexadecimal ampersand reference with an uppercase x', () => {
+    const value = 'https://example.com/embed?id=1&#X26;autoplay=0'
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+
+  it('should keep a hexadecimal reference to another character', () => {
+    const value = 'https://example.com/page?id=1&#x260;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should keep a fragment that reads like a numeric reference without an ampersand', () => {
+    const value = 'https://example.com/page?id=1#038;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should keep a numeric reference to another character', () => {
+    const value = 'https://example.com/page?id=1&#380;autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should keep a plain ampersand as written', () => {
+    const value = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(value)
+  })
+
+  it('should fix 400 KB of escapes', () => {
+    const value = `https://example.com/embed?id=1&${'amp;'.repeat(100_000)}autoplay=0`
+    const expected = 'https://example.com/embed?id=1&autoplay=0'
+
+    expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+})
+
+describe('trimUrlValues', () => {
+  it('should trim a space written before the next pair', () => {
+    const value = 'https://example.com/slideshow?user_id=123@N03 &tags='
+    const expected = 'https://example.com/slideshow?user_id=123@N03&tags='
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim an escaped space at the end of a value', () => {
+    const value = 'https://example.com/playlist?list=PL123%20'
+    const expected = 'https://example.com/playlist?list=PL123'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim an escaped space at the start of a value', () => {
+    const value = 'https://example.com/watch?v=%20abc123'
+    const expected = 'https://example.com/watch?v=abc123'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim a plus at the end of a value', () => {
+    const value = 'https://example.com/watch?v=abc123+&t=10'
+    const expected = 'https://example.com/watch?v=abc123&t=10'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim an escaped tab and line break at the end of a value', () => {
+    const value = 'https://example.com/watch?v=abc123%09%0A'
+    const expected = 'https://example.com/watch?v=abc123'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim an escaped space at the end of a path segment', () => {
+    const value = 'https://example.com/photos/name%20/'
+    const expected = 'https://example.com/photos/name/'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should trim a space written at the start of a path segment', () => {
+    const value = 'https://example.com/photos/ name/123'
+    const expected = 'https://example.com/photos/name/123'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should keep a plus at the end of a path segment', () => {
+    const value = 'https://example.com/tags/c++/'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep whitespace inside a value', () => {
+    const value = 'https://example.com/search%20page?q=two%20words'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep a value of whitespace alone', () => {
+    const value = 'https://example.com/a/%20/b?q=%20'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep a name followed by whitespace', () => {
+    const value = 'https://example.com/watch?v%20=abc123'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep a pair with no value', () => {
+    const value = 'https://example.com/watch?autoplay&v=abc123'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should trim an escaped space at the end of a fragment value', () => {
+    const value = 'https://example.com/watch?v=abc123#t=10%20'
+    const expected = 'https://example.com/watch?v=abc123#t=10'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should keep a plus at the end of a fragment value', () => {
+    const value = 'https://example.com/search#q=c++'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep a fragment with no pair as written', () => {
+    const value = 'https://example.com/page#section%20'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should trim a scheme-relative url', () => {
+    const value = '//example.com/embed/abc123%20?rel=0'
+    const expected = '//example.com/embed/abc123?rel=0'
+
+    expect(trimUrlValues(value)).toBe(expected)
+  })
+
+  it('should keep a url with no path', () => {
+    const value = 'https://example.com'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should keep a value that is not an http url', () => {
+    const value = 'javascript:alert(1)?a=b%20'
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+
+  it('should read a long run of whitespace inside a value in linear time', () => {
+    const value = `https://example.com/a?v=a${' '.repeat(300000)}b`
+
+    expect(trimUrlValues(value)).toBe(value)
+  })
+})
+
+describe('addMissingScheme', () => {
+  it('should add scheme to a bare IPv6 host', () => {
     const value = '[::1]:8080/feed'
     const expected = 'https://[::1]:8080/feed'
 
-    expect(addMissingProtocol(value)).toBe(expected)
+    expect(addMissingScheme(value)).toBe(expected)
   })
 
   it('should leave an invalid bracketed host unchanged', () => {
     const value = '[not-ipv6]/feed'
 
-    expect(addMissingProtocol(value)).toBe(value)
+    expect(addMissingScheme(value)).toBe(value)
   })
 
-  describe('protocol-relative URLs', () => {
-    const values = [
-      { value: '//example.com/feed', expected: 'https://example.com/feed' },
-      { value: '//cdn.example.com/style.css', expected: 'https://cdn.example.com/style.css' },
-      { value: '//localhost/api', expected: 'https://localhost/api' },
-      { value: '//192.168.1.1/api', expected: 'https://192.168.1.1/api' },
-      { value: '//example.com:8080/feed', expected: 'https://example.com:8080/feed' },
-      { value: '//[::1]/feed', expected: 'https://[::1]/feed' },
-      { value: '//[2001:db8::1]/feed', expected: 'https://[2001:db8::1]/feed' },
+  it('should leave an app scheme with dots unchanged', () => {
+    const value = 'com.example.app://open/x'
+
+    expect(addMissingScheme(value)).toBe(value)
+  })
+
+  it('should leave a registered scheme with a dot unchanged', () => {
+    const value = 'z39.50r://example.com/db'
+
+    expect(addMissingScheme(value)).toBe(value)
+  })
+
+  it('should add scheme to a host followed by a port', () => {
+    const value = 'example.com:8080/feed'
+    const expected = 'https://example.com:8080/feed'
+
+    expect(addMissingScheme(value)).toBe(expected)
+  })
+
+  describe('scheme-relative URLs', () => {
+    const schemeRelativeCases: Array<[string, string]> = [
+      ['//example.com/feed', 'https://example.com/feed'],
+      ['//cdn.example.com/style.css', 'https://cdn.example.com/style.css'],
+      ['//localhost/api', 'https://localhost/api'],
+      ['//192.168.1.1/api', 'https://192.168.1.1/api'],
+      ['//example.com:8080/feed', 'https://example.com:8080/feed'],
+      ['//[::1]/feed', 'https://[::1]/feed'],
+      ['//[2001:db8::1]/feed', 'https://[2001:db8::1]/feed'],
     ]
 
-    for (const { value, expected } of values) {
-      it(`should convert ${value} to ${expected}`, () => {
-        expect(addMissingProtocol(value)).toBe(expected)
-      })
-    }
+    it.each(schemeRelativeCases)('should convert %s to %s', (value, expected) => {
+      expect(addMissingScheme(value)).toBe(expected)
+    })
 
     it('should use http when specified', () => {
       const value = '//example.com/feed'
       const expected = 'http://example.com/feed'
 
-      expect(addMissingProtocol(value, 'http')).toBe(expected)
+      expect(addMissingScheme(value, 'http')).toBe(expected)
     })
   })
 
   describe('bare domains', () => {
-    it('should add https:// to domain without protocol', () => {
+    it('should add https:// to domain without scheme', () => {
       const value = 'example.com/feed'
       const expected = 'https://example.com/feed'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should add https:// to domain with subdomain', () => {
       const value = 'www.example.com/feed.xml'
       const expected = 'https://www.example.com/feed.xml'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should use http when specified', () => {
       const value = 'example.com/feed'
       const expected = 'http://example.com/feed'
 
-      expect(addMissingProtocol(value, 'http')).toBe(expected)
+      expect(addMissingScheme(value, 'http')).toBe(expected)
     })
 
     it('should handle domain with query string', () => {
       const value = 'example.com/feed?format=rss'
       const expected = 'https://example.com/feed?format=rss'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should add https:// to bare IPv4 address', () => {
       const value = '192.168.1.1/feed'
       const expected = 'https://192.168.1.1/feed'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
   })
 
@@ -932,53 +3377,56 @@ describe('addMissingProtocol', () => {
     it('should not modify http:// URLs', () => {
       const value = 'http://example.com/feed'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
 
     it('should not modify https:// URLs', () => {
       const value = 'https://example.com/feed'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
 
     it('should not modify absolute path URLs', () => {
       const value = '/path/to/feed'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
 
     it('should not modify relative path URLs starting with dot', () => {
       const value = './feed.xml'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
 
     it('should not modify relative path URLs starting with double dot', () => {
       const value = '../feed.xml'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
 
     it('should handle localhost', () => {
-      expect(addMissingProtocol('localhost')).toBe('https://localhost')
-      expect(addMissingProtocol('localhost/')).toBe('https://localhost/')
-      expect(addMissingProtocol('localhost:3000')).toBe('https://localhost:3000')
+      expect(addMissingScheme('localhost')).toBe('https://localhost')
+      expect(addMissingScheme('localhost/')).toBe('https://localhost/')
+      expect(addMissingScheme('localhost:3000')).toBe('https://localhost:3000')
     })
   })
 
-  describe('invalid protocol-relative URLs', () => {
-    const values = ['//Users/file.xml', '//home/user/file.txt', '///triple-slash', '//singlelabel']
+  describe('invalid scheme-relative URLs', () => {
+    const invalidSchemeRelativeUrls: Array<string> = [
+      '//Users/file.xml',
+      '//home/user/file.txt',
+      '///triple-slash',
+      '//singlelabel',
+    ]
 
-    for (const value of values) {
-      it(`should return ${value} unchanged`, () => {
-        expect(addMissingProtocol(value)).toBe(value)
-      })
-    }
+    it.each(invalidSchemeRelativeUrls)('should return %s unchanged', (value) => {
+      expect(addMissingScheme(value)).toBe(value)
+    })
 
     it('should handle malformed URLs gracefully', () => {
       const value = '//not valid url $#@'
 
-      expect(addMissingProtocol(value)).toBe(value)
+      expect(addMissingScheme(value)).toBe(value)
     })
   })
 
@@ -987,210 +3435,167 @@ describe('addMissingProtocol', () => {
       const value = 'example.com/feed#section'
       const expected = 'https://example.com/feed#section'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should not modify feed:// URLs', () => {
-      expect(addMissingProtocol('feed://example.com/rss')).toBe('feed://example.com/rss')
-      expect(addMissingProtocol('rss://example.com/feed')).toBe('rss://example.com/feed')
+      expect(addMissingScheme('feed://example.com/rss')).toBe('feed://example.com/rss')
+      expect(addMissingScheme('rss://example.com/feed')).toBe('rss://example.com/feed')
     })
 
     it('should handle domain with many subdomains', () => {
       const value = 'a.b.c.d.example.com/feed'
       const expected = 'https://a.b.c.d.example.com/feed'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should handle IDN bare domain', () => {
       const value = 'münchen.de/feed'
       const expected = 'https://münchen.de/feed'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
-    it('should handle protocol-relative with query', () => {
+    it('should handle scheme-relative with query', () => {
       const value = '//example.com/feed?format=rss&page=1'
       const expected = 'https://example.com/feed?format=rss&page=1'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should handle bare domain without path', () => {
       const value = 'example.com'
       const expected = 'https://example.com'
 
-      expect(addMissingProtocol(value)).toBe(expected)
+      expect(addMissingScheme(value)).toBe(expected)
     })
 
     it('should not modify mailto: URLs', () => {
-      expect(addMissingProtocol('mailto:test@example.com')).toBe('mailto:test@example.com')
+      expect(addMissingScheme('mailto:test@example.com')).toBe('mailto:test@example.com')
     })
 
     it('should not modify data: URLs', () => {
-      expect(addMissingProtocol('data:text/html,<h1>Test</h1>')).toBe(
-        'data:text/html,<h1>Test</h1>',
-      )
+      expect(addMissingScheme('data:text/html,<h1>Test</h1>')).toBe('data:text/html,<h1>Test</h1>')
     })
 
     it('should return URLs with leading whitespace unchanged', () => {
-      expect(addMissingProtocol(' example.com')).toBe(' example.com')
-      expect(addMissingProtocol('\texample.com')).toBe('\texample.com')
-      expect(addMissingProtocol('\nexample.com')).toBe('\nexample.com')
+      expect(addMissingScheme(' example.com')).toBe(' example.com')
+      expect(addMissingScheme('\texample.com')).toBe('\texample.com')
+      expect(addMissingScheme('\nexample.com')).toBe('\nexample.com')
+    })
+
+    it('should not prefix a query or a fragment', () => {
+      expect(addMissingScheme('?page=a.b')).toBe('?page=a.b')
+      expect(addMissingScheme('#sec.1')).toBe('#sec.1')
+    })
+
+    it('should not read a host starting with localhost as localhost', () => {
+      expect(addMissingScheme('localhosting/feed')).toBe('localhosting/feed')
+    })
+
+    it('should handle localhost in any case', () => {
+      expect(addMissingScheme('LOCALHOST:3000')).toBe('https://LOCALHOST:3000')
+      expect(addMissingScheme('LocalHost/feed')).toBe('https://LocalHost/feed')
     })
   })
 })
 
-describe('upgradeProtocol', () => {
+describe('upgradeScheme', () => {
   describe('default (upgrade to https)', () => {
-    const values = [
-      { value: 'http://example.com/feed', expected: 'https://example.com/feed' },
-      {
-        value: 'http://example.com:8080/path?a=1#frag',
-        expected: 'https://example.com:8080/path?a=1#frag',
-      },
-      { value: 'http://user:pass@example.com/', expected: 'https://user:pass@example.com/' },
-      { value: 'http://localhost/', expected: 'https://localhost/' },
-      { value: 'http://192.168.1.1/api', expected: 'https://192.168.1.1/api' },
+    const upgradeCases: Array<[string, string]> = [
+      ['http://example.com/feed', 'https://example.com/feed'],
+      ['http://example.com:8080/path?a=1#frag', 'https://example.com:8080/path?a=1#frag'],
+      ['http://user:pass@example.com/', 'https://user:pass@example.com/'],
+      ['http://localhost/', 'https://localhost/'],
+      ['http://192.168.1.1/api', 'https://192.168.1.1/api'],
     ]
 
-    for (const { value, expected } of values) {
-      it(`should upgrade ${value} to ${expected}`, () => {
-        expect(upgradeProtocol(value)).toBe(expected)
-      })
-    }
-
-    it('should be case-insensitive on the protocol', () => {
-      expect(upgradeProtocol('HTTP://example.com/feed')).toBe('https://example.com/feed')
-      expect(upgradeProtocol('Http://example.com/feed')).toBe('https://example.com/feed')
+    it.each(upgradeCases)('should upgrade %s to %s', (value, expected) => {
+      expect(upgradeScheme(value)).toBe(expected)
     })
 
-    it('should only touch the leading protocol, not occurrences inside the URL', () => {
+    it('should be case-insensitive on the scheme', () => {
+      expect(upgradeScheme('HTTP://example.com/feed')).toBe('https://example.com/feed')
+      expect(upgradeScheme('Http://example.com/feed')).toBe('https://example.com/feed')
+    })
+
+    it('should only touch the leading scheme, not occurrences inside the URL', () => {
       const value = 'http://proxy.example/?target=http://other.example/page'
       const expected = 'https://proxy.example/?target=http://other.example/page'
 
-      expect(upgradeProtocol(value)).toBe(expected)
+      expect(upgradeScheme(value)).toBe(expected)
+    })
+
+    it('should drop the port that is the https default', () => {
+      expect(upgradeScheme('http://example.com:443/feed')).toBe('https://example.com/feed')
+    })
+
+    it('should drop the port that was the http default', () => {
+      expect(upgradeScheme('http://example.com:80/feed')).toBe('https://example.com/feed')
+    })
+
+    it('should swap the scheme of a URL that does not parse', () => {
+      expect(upgradeScheme('http://example.com:99999/feed')).toBe('https://example.com:99999/feed')
     })
   })
 
   describe('downgrade to http', () => {
     it('should rewrite https:// to http://', () => {
-      expect(upgradeProtocol('https://example.com/feed', 'http')).toBe('http://example.com/feed')
+      expect(upgradeScheme('https://example.com/feed', 'http')).toBe('http://example.com/feed')
     })
 
-    it('should be case-insensitive on the protocol', () => {
-      expect(upgradeProtocol('HTTPS://example.com/feed', 'http')).toBe('http://example.com/feed')
+    it('should drop the port that was the https default', () => {
+      expect(upgradeScheme('https://example.com:443/feed', 'http')).toBe('http://example.com/feed')
+    })
+
+    it('should drop the port that is the http default', () => {
+      expect(upgradeScheme('https://example.com:80/feed', 'http')).toBe('http://example.com/feed')
+    })
+
+    it('should be case-insensitive on the scheme', () => {
+      expect(upgradeScheme('HTTPS://example.com/feed', 'http')).toBe('http://example.com/feed')
     })
 
     it('should leave http:// unchanged', () => {
-      expect(upgradeProtocol('http://example.com/feed', 'http')).toBe('http://example.com/feed')
+      expect(upgradeScheme('http://example.com/feed', 'http')).toBe('http://example.com/feed')
     })
   })
 
   describe('unchanged inputs', () => {
     it('should leave https:// unchanged when upgrading to https', () => {
-      expect(upgradeProtocol('https://example.com/feed')).toBe('https://example.com/feed')
+      expect(upgradeScheme('https://example.com/feed')).toBe('https://example.com/feed')
     })
 
-    it('should leave protocol-relative URLs unchanged', () => {
-      expect(upgradeProtocol('//example.com/feed')).toBe('//example.com/feed')
+    it('should leave scheme-relative URLs unchanged', () => {
+      expect(upgradeScheme('//example.com/feed')).toBe('//example.com/feed')
     })
 
     it('should leave non-http schemes unchanged', () => {
-      expect(upgradeProtocol('mailto:user@example.com')).toBe('mailto:user@example.com')
-      expect(upgradeProtocol('data:image/png;base64,iVBOR')).toBe('data:image/png;base64,iVBOR')
-      expect(upgradeProtocol('ftp://example.com/file')).toBe('ftp://example.com/file')
-      expect(upgradeProtocol('feed://example.com/rss.xml')).toBe('feed://example.com/rss.xml')
+      expect(upgradeScheme('mailto:user@example.com')).toBe('mailto:user@example.com')
+      expect(upgradeScheme('data:image/png;base64,iVBOR')).toBe('data:image/png;base64,iVBOR')
+      expect(upgradeScheme('ftp://example.com/file')).toBe('ftp://example.com/file')
+      expect(upgradeScheme('feed://example.com/rss.xml')).toBe('feed://example.com/rss.xml')
     })
 
     it('should leave bare domains and paths unchanged', () => {
-      expect(upgradeProtocol('example.com/feed')).toBe('example.com/feed')
-      expect(upgradeProtocol('/path/to/feed')).toBe('/path/to/feed')
+      expect(upgradeScheme('example.com/feed')).toBe('example.com/feed')
+      expect(upgradeScheme('/path/to/feed')).toBe('/path/to/feed')
     })
 
     it('should leave an empty string unchanged', () => {
-      expect(upgradeProtocol('')).toBe('')
+      expect(upgradeScheme('')).toBe('')
     })
   })
 })
 
 describe('resolveUrl', () => {
-  const leadingSpaceCases = [
-    [' htp://example.com/feed', 'http://example.com/feed'],
-    [' feed://example.com/feed', 'https://example.com/feed'],
-    [' example.com/feed', 'https://example.com/feed'],
-    ['\thttp:example.com/feed', 'http://example.com/feed'],
-  ]
-
-  it.each(leadingSpaceCases)(
-    'should resolve a URL with surrounding spaces (%s)',
-    (value, expected) => {
-      expect(resolveUrl(`${value} `)).toBe(expected)
-    },
-  )
-
-  it('should resolve a relative path whose first segment looks like a protocol', () => {
+  it('should resolve a relative path whose first segment looks like a scheme', () => {
     const value = '/hp/support'
     const base = 'https://example.com/'
     const expected = 'https://example.com/hp/support'
 
     expect(resolveUrl(value, base)).toBe(expected)
-  })
-
-  describe('HTML entity decoding', () => {
-    it('should decode &amp; to &', () => {
-      const value = 'https://example.com/feed?a=1&amp;b=2'
-      const expected = 'https://example.com/feed?a=1&b=2'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode numeric entities', () => {
-      const value = 'https://example.com/feed&#x3F;query=1'
-      const expected = 'https://example.com/feed?query=1'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode named entities', () => {
-      const value = 'https://example.com/feed?q=a&lt;b'
-      const expected = 'https://example.com/feed?q=a%3Cb'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode entities in path', () => {
-      const value = 'https://example.com/path&amp;name/feed'
-      const expected = 'https://example.com/path&name/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle multiple encoded ampersands', () => {
-      const value = 'https://example.com/feed?a=1&amp;b=2&amp;c=3'
-      const expected = 'https://example.com/feed?a=1&b=2&c=3'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should decode accented character entities', () => {
-      const value = 'https://example.com/caf&eacute;'
-      const expected = 'https://example.com/caf%C3%A9'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should not decode a query parameter whose name matches an entity', () => {
-      const value = 'https://example.com/feed?id=1&copy=2&reg=us'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should not decode an unterminated entity in the query', () => {
-      const value = 'https://example.com/feed?a=1&sect=2&times=3'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
   })
 
   describe('standard HTTP/HTTPS URLs', () => {
@@ -1224,86 +3629,21 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value)).toBe(value)
     })
 
+    it('should preserve credentials whose username reads as a scheme', () => {
+      const value = 'https://http:secret@example.com/feed'
+
+      expect(resolveUrl(value)).toBe(value)
+    })
+
     it('should preserve non-standard ports', () => {
       const value = 'https://example.com:8443/feed.xml'
 
       expect(resolveUrl(value)).toBe(value)
     })
-
-    it('should strip default HTTPS port', () => {
-      const value = 'https://example.com:443/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should strip default HTTP port', () => {
-      const value = 'http://example.com:80/feed.xml'
-      const expected = 'http://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
   })
 
-  describe('feed protocol resolution', () => {
-    it('should convert feed:// to https://', () => {
-      const value = 'feed://example.com/rss.xml'
-      const expected = 'https://example.com/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should unwrap feed:https:// to https://', () => {
-      const value = 'feed:https://example.com/rss.xml'
-      const expected = 'https://example.com/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should convert rss:// to https://', () => {
-      const value = 'rss://example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-  })
-
-  describe('hostname labels spelled like protocols', () => {
-    it('should keep a label that is a suffix of https', () => {
-      const value = 'https://tp.srgssr.ch/p/srf/embed'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should keep an apex domain spelled like a protocol', () => {
-      const value = 'https://tps.org/a'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should not downgrade https to http', () => {
-      const value = 'https://tp.media/x'
-
-      expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should keep the label on a bare domain', () => {
-      const value = 'ps.w.org/plugin/icon.png'
-      const expected = 'https://ps.w.org/plugin/icon.png'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-  })
-
-  describe('protocol-relative URLs', () => {
-    it('should convert // to https:// by default', () => {
-      const value = '//example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should inherit protocol from base URL', () => {
+  describe('scheme-relative URLs', () => {
+    it('should inherit scheme from base URL', () => {
       const value = '//example.com/feed.xml'
       const base = 'http://other.com'
       const expected = 'http://example.com/feed.xml'
@@ -1311,25 +3651,9 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, base)).toBe(expected)
     })
 
-    it('should return undefined for invalid protocol-relative URLs', () => {
+    it('should return undefined for invalid scheme-relative URLs', () => {
       expect(resolveUrl('//Users/file.xml')).toBeUndefined()
       expect(resolveUrl('//intranet/feed.xml')).toBeUndefined()
-    })
-  })
-
-  describe('bare domains', () => {
-    it('should add https:// to bare domain', () => {
-      const value = 'example.com/feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle localhost', () => {
-      const value = 'localhost:3000/feed.xml'
-      const expected = 'https://localhost:3000/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -1384,13 +3708,6 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, base)).toBe(value)
     })
 
-    it('should convert feed:// URL when base is provided', () => {
-      const value = 'feed://other.com/feed.xml'
-      const expected = 'https://other.com/feed.xml'
-
-      expect(resolveUrl(value, base)).toBe(expected)
-    })
-
     it('should inherit http from base when resolving relative URL', () => {
       const value = 'feed.xml'
       const expected = 'http://example.com/blog/feed.xml'
@@ -1398,52 +3715,17 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, 'http://example.com/blog/')).toBe(expected)
     })
 
-    it('should return undefined for non-HTTP protocol when base is provided', () => {
+    it('should return undefined for non-HTTP scheme when base is provided', () => {
       expect(resolveUrl('mailto:feed@example.com', base)).toBeUndefined()
       expect(resolveUrl('ftp://example.com/feed.xml', base)).toBeUndefined()
-    })
-
-    it('should add protocol to localhost with port when base is provided', () => {
-      const value = 'localhost:8080/feed.xml'
-      const expected = 'https://localhost:8080/feed.xml'
-
-      expect(resolveUrl(value, base)).toBe(expected)
     })
   })
 
   describe('URL normalization', () => {
-    it('should normalize path segments (/../)', () => {
-      const value = 'https://example.com/a/b/../feed.xml'
-      const expected = 'https://example.com/a/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should normalize path segments (/./)', () => {
-      const value = 'https://example.com/./feed.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should lowercase hostname', () => {
-      const value = 'https://EXAMPLE.COM/Feed.xml'
-      const expected = 'https://example.com/Feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should preserve path case', () => {
       const value = 'https://example.com/Blog/Feed.XML'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should add trailing slash to root path', () => {
-      const value = 'https://example.com'
-      const expected = 'https://example.com/'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -1461,17 +3743,52 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value, base)).toBeUndefined()
     })
 
+    it('should resolve an absolute URL when the base is invalid', () => {
+      const value = 'https://example.com/a'
+      const expected = 'https://example.com/a'
+
+      expect(resolveUrl(value, 'not a valid base')).toBe(expected)
+      expect(resolveUrl(value, '/blog/')).toBe(expected)
+    })
+
+    it('should keep a relative path spelled like a scheme on the base host', () => {
+      const value = 'hp//x'
+      const base = 'https://example.com/a/'
+      const expected = 'https://example.com/a/hp//x'
+
+      expect(resolveUrl(value, base)).toBe(expected)
+    })
+
+    const baseRelativeSchemeLikePaths: Array<[string, string]> = [
+      ['tps//x', 'https://example.com/a/tps//x'],
+      ['ttp//x', 'https://example.com/a/ttp//x'],
+      ['https/./x', 'https://example.com/a/https/x'],
+    ]
+
+    it.each(baseRelativeSchemeLikePaths)(
+      'should keep the scheme-like relative path %s on the base host',
+      (value, expected) => {
+        expect(resolveUrl(value, 'https://example.com/a/')).toBe(expected)
+      },
+    )
+
+    it('should keep a path that starts with a scheme on the base host', () => {
+      const value = '/http://other.com/x'
+      const base = 'https://example.com/'
+      const expected = 'https://example.com/http://other.com/x'
+
+      expect(resolveUrl(value, base)).toBe(expected)
+    })
+
+    it('should return undefined for an empty or blank URL with base', () => {
+      expect(resolveUrl('', 'https://example.com/post')).toBeUndefined()
+      expect(resolveUrl('   ', 'https://example.com/post')).toBeUndefined()
+    })
+
     it('should handle double-encoded characters', () => {
       const value = 'https://example.com/path%2520with%2520spaces'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should handle URLs with unicode in path', () => {
-      const value = 'https://example.com/café/feed'
-      const expected = 'https://example.com/caf%C3%A9/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
 
     it('should handle URLs with special query characters', () => {
@@ -1480,31 +3797,10 @@ describe('resolveUrl', () => {
       expect(resolveUrl(value)).toBe(value)
     })
 
-    it('should handle URLs with embedded newline', () => {
-      const value = 'https://example.com/feed\n.xml'
-      const expected = 'https://example.com/feed.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
-    it('should handle bare domain with very long TLD', () => {
-      const value = 'example.photography/feed'
-      const expected = 'https://example.photography/feed'
-
-      expect(resolveUrl(value)).toBe(expected)
-    })
-
     it('should handle URL with empty path segments', () => {
       const value = 'https://example.com//feed//rss.xml'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should apply entity decoding and protocol conversion together', () => {
-      const value = 'feed:https://example.com/feed?x=1&amp;y=2'
-      const expected = 'https://example.com/feed?x=1&y=2'
-
-      expect(resolveUrl(value)).toBe(expected)
     })
   })
 
@@ -1522,27 +3818,27 @@ describe('resolveUrl', () => {
       expect(resolveUrl('path/to/feed.xml')).toBeUndefined()
     })
 
-    it('should return undefined for ftp:// protocol', () => {
+    it('should return undefined for ftp:// scheme', () => {
       expect(resolveUrl('ftp://example.com/feed.xml')).toBeUndefined()
     })
 
-    it('should return undefined for mailto: protocol', () => {
+    it('should return undefined for mailto: scheme', () => {
       expect(resolveUrl('mailto:feed@example.com')).toBeUndefined()
     })
 
-    it('should return undefined for tel: protocol', () => {
+    it('should return undefined for tel: scheme', () => {
       expect(resolveUrl('tel:+1234567890')).toBeUndefined()
     })
 
-    it('should return undefined for javascript: protocol', () => {
+    it('should return undefined for javascript: scheme', () => {
       expect(resolveUrl('javascript:alert(1)')).toBeUndefined()
     })
 
-    it('should return undefined for data: protocol', () => {
+    it('should return undefined for data: scheme', () => {
       expect(resolveUrl('data:text/xml,<feed/>')).toBeUndefined()
     })
 
-    it('should return undefined for file:// protocol', () => {
+    it('should return undefined for file:// scheme', () => {
       expect(resolveUrl('file:///etc/passwd')).toBeUndefined()
     })
 
@@ -1550,7 +3846,7 @@ describe('resolveUrl', () => {
       expect(resolveUrl('not a valid url')).toBeUndefined()
     })
 
-    it('should return undefined for protocol only', () => {
+    it('should return undefined for scheme only', () => {
       expect(resolveUrl('https://')).toBeUndefined()
     })
 
@@ -1572,32 +3868,17 @@ describe('resolveUrl', () => {
   })
 
   describe('edge cases', () => {
-    it('should trim leading and trailing whitespace', () => {
-      expect(resolveUrl('  https://example.com/feed')).toBe('https://example.com/feed')
-      expect(resolveUrl('https://example.com/feed  ')).toBe('https://example.com/feed')
-    })
+    it('should return undefined for a lone U+0085', () => {
+      const value = '\u0085'
+      const base = 'https://example.com/'
 
-    it('should handle tabs and carriage returns in URL', () => {
-      expect(resolveUrl('https://example.com/\tfeed')).toBe('https://example.com/feed')
-      expect(resolveUrl('https://example.com/\rfeed')).toBe('https://example.com/feed')
-    })
-
-    it('should convert backslashes to forward slashes in path', () => {
-      const value = 'https://example.com\\feed\\rss.xml'
-      const expected = 'https://example.com/feed/rss.xml'
-
-      expect(resolveUrl(value)).toBe(expected)
+      expect(resolveUrl(value, base)).toBeUndefined()
     })
 
     it('should preserve trailing dot in hostname', () => {
       const value = 'https://example.com./feed'
 
       expect(resolveUrl(value)).toBe(value)
-    })
-
-    it('should handle dot segments and excessive parent traversal', () => {
-      expect(resolveUrl('https://example.com/a/./b/../c/feed')).toBe('https://example.com/a/c/feed')
-      expect(resolveUrl('https://example.com/../../../feed')).toBe('https://example.com/feed')
     })
 
     it('should preserve empty path segments', () => {
@@ -1618,40 +3899,405 @@ describe('resolveUrl', () => {
         'https://example.com/feed?filter=a|b',
       )
     })
+  })
 
-    it('should encode null byte in URL path', () => {
-      const value = 'https://example.com/feed\x00.xml'
-      const expected = 'https://example.com/feed%00.xml'
+  it('should return an absolute url as written', () => {
+    const value = 'https://EXAMPLE.com:443/a/../b c'
 
-      expect(resolveUrl(value)).toBe(expected)
+    expect(resolveUrl(value)).toBe(value)
+  })
+
+  it('should return an absolute url as written when a base is given', () => {
+    const value = 'https://example.org/a b'
+    const base = 'https://example.com/'
+
+    expect(resolveUrl(value, base)).toBe(value)
+  })
+
+  it('should resolve a scheme with a single slash against the base host', () => {
+    const value = 'https:/vimeo.com/1'
+    const base = 'https://example.com/a/'
+    const expected = 'https://example.com/vimeo.com/1'
+
+    expect(resolveUrl(value, base)).toBe(expected)
+  })
+
+  it('should resolve an absolute url when the base is invalid', () => {
+    const value = 'https://example.org/feed'
+
+    expect(resolveUrl(value, 'not a url')).toBe(value)
+  })
+
+  it('should return undefined for a scheme-relative url without a base', () => {
+    expect(resolveUrl('//example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a bare domain', () => {
+    expect(resolveUrl('example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a misspelled scheme', () => {
+    expect(resolveUrl('httpss://example.com/feed')).toBeUndefined()
+  })
+
+  it('should return undefined for a whitespace-only url', () => {
+    expect(resolveUrl('  ', 'https://example.com/')).toBeUndefined()
+  })
+})
+
+describe('repairUrl', () => {
+  it('should drop an encoded space opening a bare host', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a relative path with a base', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = '%20www.example.com/ep.mp3'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a path', () => {
+    const value = '%20/ep.mp3'
+    const expected = '%20/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop the empty port of a bare www host', () => {
+    const value = 'www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a dotted scheme with a path', () => {
+    const value = 'com.example.app:/callback'
+    const expected = 'com.example.app:/callback'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a working url with a www host', () => {
+    const value = 'https://www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  const blankEdgeCases = [
+    [' htp://example.com/feed ', 'http://example.com/feed'],
+    [' feed://example.com/feed ', 'https://example.com/feed'],
+    [' example.com/feed ', 'https://example.com/feed'],
+    ['\thttp:example.com/feed ', 'http://example.com/feed'],
+    ['\u0085https://example.org/feed\u0085', 'https://example.org/feed'],
+  ]
+
+  it.each(blankEdgeCases)('should repair a url with blank edges (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  const entityCases = [
+    ['https://example.com/feed?a=1&amp;b=2&amp;c=3', 'https://example.com/feed?a=1&b=2&c=3'],
+    ['https://example.com/feed&#x3F;query=1', 'https://example.com/feed?query=1'],
+    ['https://example.com/feed?q=a&lt;b', 'https://example.com/feed?q=a<b'],
+    ['https://example.com/caf&eacute;', 'https://example.com/café'],
+  ]
+
+  it.each(entityCases)('should decode one level of entities (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should fix an ampersand escaped twice', () => {
+    const value = 'https://example.com/feed?a=1&amp;amp;b=2'
+    const expected = 'https://example.com/feed?a=1&b=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  const feedSchemeCases = [
+    ['feed://example.com/rss.xml', 'https://example.com/rss.xml'],
+    ['feed:https://example.com/rss.xml', 'https://example.com/rss.xml'],
+    ['rss://example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['feed:https://example.com/feed?x=1&amp;y=2', 'https://example.com/feed?x=1&y=2'],
+  ]
+
+  it.each(feedSchemeCases)('should convert a feed scheme (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should convert a feed scheme when a base is given', () => {
+    const value = 'feed://other.com/feed.xml'
+    const base = 'https://example.com/'
+    const expected = 'https://other.com/feed.xml'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should fix an exact scheme missing its colon against a base', () => {
+    const value = 'http//example.org/feed'
+    const base = 'https://example.com/a/'
+    const expected = 'http://example.org/feed'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should unescape a url escaped for a JavaScript string', () => {
+    const value = String.raw`http\:\/\/www.example.com\/Browse\/Instruments\/PianoKeyboard.aspx`
+    const expected = 'http://www.example.com/Browse/Instruments/PianoKeyboard.aspx'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape the query of a url escaped for a JavaScript string', () => {
+    const value = String.raw`http\:\/\/www.example.com\/Search\/SearchResults.aspx\?q\=\%22Grand\+Duets\%22\&type\=All`
+    const expected = 'http://www.example.com/Search/SearchResults.aspx?q=%22Grand+Duets%22&type=All'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape a url escaped for JSON', () => {
+    const value = String.raw`https:\/\/blog.example.com\/2023\/10\/23\/post\/`
+    const expected = 'https://blog.example.com/2023/10/23/post/'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a code unit escape in a url escaped for JSON', () => {
+    const value = String.raw`http:\/\/example.com\/wp-content\/uploads\/2022\/12\/\u0438\u0437\u043e-300x158.png`
+    const expected = 'http://example.com/wp-content/uploads/2022/12/изо-300x158.png'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a backslash in a url whose scheme is not escaped', () => {
+    const value = String.raw`https://example.com/a\/b`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should restore a scheme whose percent signs were stripped', () => {
+    const value = 'https3A2F2Fexample.com'
+    const expected = 'https://example.com'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should restore an uppercase http scheme whose percent signs were stripped', () => {
+    const value = 'HTTP3a2f2fexample.net'
+    const expected = 'http://example.net'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should add no scheme to a stripped url with a stripped slash after the host', () => {
+    const value = 'http3A2F2F4.bp.example.com2F-r1PoeRxJJOw2Fs16002Ftiburon1.jpg'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  const hostCases = [
+    ['https://www.example.org)/', 'https://www.example.org/'],
+    ['http://www..example.org/feed', 'http://www.example.org/feed'],
+  ]
+
+  it.each(hostCases)('should fix a malformed host (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should fix the host of a scheme-relative url with a base', () => {
+    const value = '//example.com)/feed'
+    const base = 'https://example.org/'
+    const expected = '//example.com/feed'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  const missingSchemeCases = [
+    ['//example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['example.com/feed.xml', 'https://example.com/feed.xml'],
+    ['example.photography/feed', 'https://example.photography/feed'],
+    ['ps.w.org/plugin/icon.png', 'https://ps.w.org/plugin/icon.png'],
+    ['localhost:3000/feed.xml', 'https://localhost:3000/feed.xml'],
+  ]
+
+  it.each(missingSchemeCases)('should add a missing scheme (%s)', (value, expected) => {
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should add a missing scheme to a host with a port when a base is given', () => {
+    const value = 'localhost:8080/feed.xml'
+    const base = 'https://example.com/'
+    const expected = 'https://localhost:8080/feed.xml'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should keep a relative path when a base is given', () => {
+    const value = 'feed/rss.xml'
+    const base = 'https://example.com/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
+  it('should keep a scheme-relative url when a base is given', () => {
+    const value = '//example.com/feed.xml'
+    const base = 'https://example.org/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
+  describe('HTML entity decoding', () => {
+    it('should not decode a query parameter whose name matches an entity', () => {
+      const value = 'https://example.com/feed?id=1&copy=2&reg=us'
+
+      expect(repairUrl(value)).toBe(value)
     })
 
-    it('should handle unicode control characters', () => {
-      expect(resolveUrl('https://example.com/fe\u200Bed')).toBeDefined()
-      expect(resolveUrl('https://example.com/\u202Efeed')).toBeDefined()
+    it('should not decode an unterminated entity in the query', () => {
+      const value = 'https://example.com/feed?a=1&sect=2&times=3'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should decode an entity escaped twice', () => {
+      const value = 'https://example.com/wiki/Don&amp;apos;t_Be_Late'
+      const expected = "https://example.com/wiki/Don't_Be_Late"
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    const fixedPointCases = [
+      ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
+      ['&amp;#32;https://example.com/a', 'https://example.com/a'],
+      ['https://example.com/a?q=&AMP;AMP;lt;b', 'https://example.com/a?q=<b'],
+      [String.raw`https:\/\/example.com\/a?b=1\u0026lt;c`, 'https://example.com/a?b=1<c'],
+      ['https://example.com/a?x=1&amp;&amp;#35;38;lt;b', 'https://example.com/a?x=1<b'],
+      ['https://example.com/a?x=&amp;l&amp;#116;;b', 'https://example.com/a?x=<b'],
+      ['https://example.com/a?x=&amp;amp&amp;#59;lt;b', 'https://example.com/a?x=<b'],
+    ]
+
+    it.each(fixedPointCases)('should repair %s in one pass', (value, expected) => {
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    const repairedUrls = [
+      'https://example.com/s?q=a',
+      'https://example.com/a?q=<b',
+      'https://example.com/a?b=1<c',
+      "https://example.com/wiki/Don't_Be_Late",
+      'https://example.com/feed?a=1&b=2',
+    ]
+
+    it.each(repairedUrls)('should give back %s as it is on a second repair', (value) => {
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should unescape a url escaped for a JavaScript string whose backslashes are references', () => {
+      const value = 'https:&#92;/&#92;/example.com&#92;/a'
+      const expected = 'https://example.com/a'
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+  })
+
+  describe('hostname labels spelled like schemes', () => {
+    it('should keep a label that is a suffix of https', () => {
+      const value = 'https://tp.srgssr.ch/p/srf/embed'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should keep an apex domain spelled like a scheme', () => {
+      const value = 'https://tps.org/a'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should not downgrade https to http', () => {
+      const value = 'https://tp.media/x'
+
+      expect(repairUrl(value)).toBe(value)
+    })
+  })
+
+  describe('malformed hosts', () => {
+    it('should keep a leading comma that may be a broken escape', () => {
+      const value = 'https://,cexample.com/'
+
+      expect(repairUrl(value)).toBe(value)
     })
   })
 })
 
+describe('collapseSlashRuns', () => {
+  it('should collapse a slash run in the path', () => {
+    const value = 'https://example.com//a///b'
+    const expected = 'https://example.com/a/b'
+
+    expect(collapseSlashRuns(value)).toBe(expected)
+  })
+
+  it('should keep a url carried in the path', () => {
+    const value = 'https://web.archive.org/web/2020/https://example.com/a'
+
+    expect(collapseSlashRuns(value)).toBe(value)
+  })
+
+  it('should keep a url with no slash run', () => {
+    const value = 'https://example.com/a/b?c=//d'
+
+    expect(collapseSlashRuns(value)).toBe(value)
+  })
+
+  it('should keep a value that is not an http url', () => {
+    const value = 'ftp://example.com//a'
+
+    expect(collapseSlashRuns(value)).toBe(value)
+  })
+})
+
 describe('normalizeUrl', () => {
-  describe('protocol stripping', () => {
-    it('should strip https:// protocol by default', () => {
+  describe('scheme stripping', () => {
+    it('should strip https:// scheme by default', () => {
       const value = 'https://example.com/feed'
       const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
-    it('should strip http:// protocol by default', () => {
+    it('should strip http:// scheme by default', () => {
       const value = 'http://example.com/feed'
       const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
-    it('should preserve protocol when stripProtocol is false', () => {
+    it('should preserve scheme when stripScheme is false', () => {
       const value = 'https://example.com/feed'
-      const options = { stripProtocol: false }
+      const options = { stripScheme: false }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should strip scheme when the deprecated stripProtocol is true', () => {
+      const value = 'https://example.com/feed'
+      const expected = 'example.com/feed'
+      const options = { stripProtocol: true }
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should let stripScheme win over stripProtocol', () => {
+      const value = 'https://example.com/feed'
+      const options = {
+        stripScheme: false,
+        stripProtocol: true,
+      }
 
       expect(normalizeUrl(value, options)).toBe(value)
     })
@@ -1674,7 +4320,10 @@ describe('normalizeUrl', () => {
 
     it('should strip authentication when stripAuthentication is true', () => {
       const value = 'https://user:pass@example.com/feed'
-      const options = { stripAuthentication: true, stripProtocol: false }
+      const options = {
+        stripAuthentication: true,
+        stripScheme: false,
+      }
       const expected = 'https://example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1691,7 +4340,10 @@ describe('normalizeUrl', () => {
 
     it('should preserve www when stripWww is false', () => {
       const value = 'https://www.example.com/feed'
-      const options = { ...defaultOptions, stripWww: false }
+      const options = {
+        ...defaultOptions,
+        stripWww: false,
+      }
       const expected = 'www.example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1709,6 +4361,17 @@ describe('normalizeUrl', () => {
       const expected = 'blog.example.com/feed'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should give the same result when normalizing a repeated www prefix twice', () => {
+      const value = 'https://www.www.example.com/feed'
+      const options = {
+        ...defaultOptions,
+        stripScheme: false,
+      }
+      const once = normalizeUrl(value, options)
+
+      expect(normalizeUrl(once, options)).toBe(once)
     })
   })
 
@@ -1746,6 +4409,66 @@ describe('normalizeUrl', () => {
       const expected = 'example.com:443/feed'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+  })
+
+  describe('host trailing dot stripping', () => {
+    it('should strip the trailing dot of the host when stripHostTrailingDot is true', () => {
+      const value = 'https://example.com./feed'
+      const options = { stripHostTrailingDot: true }
+      const expected = 'https://example.com/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should preserve the trailing dot of the host by default', () => {
+      const value = 'https://example.com./feed'
+      const expected = 'example.com./feed'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should keep the port when stripping the trailing dot', () => {
+      const value = 'https://example.com.:8080/feed'
+      const options = { stripHostTrailingDot: true }
+      const expected = 'https://example.com:8080/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep an IPv4 host whole', () => {
+      const value = 'http://192.168.1.1./feed'
+      const options = { stripHostTrailingDot: true }
+      const expected = 'http://192.168.1.1/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep an IPv6 host whole', () => {
+      const value = 'http://[2001:db8::1]:8080/feed'
+      const options = { stripHostTrailingDot: true }
+      const expected = 'http://[2001:db8::1]:8080/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep a host that is only a dot', () => {
+      const value = 'http://./feed'
+      const options = { stripHostTrailingDot: true }
+      const expected = 'http://./feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep www on a top-level domain written with a trailing dot', () => {
+      const value = 'https://www.com./feed'
+      const options = {
+        stripHostTrailingDot: true,
+        stripWww: true,
+      }
+      const expected = 'https://www.com/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
     })
   })
 
@@ -1794,7 +4517,10 @@ describe('normalizeUrl', () => {
 
     it('should preserve root slash when stripRootSlash is false', () => {
       const value = 'https://example.com/'
-      const options = { ...defaultOptions, stripRootSlash: false }
+      const options = {
+        ...defaultOptions,
+        stripRootSlash: false,
+      }
       const expected = 'example.com/'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1832,10 +4558,78 @@ describe('normalizeUrl', () => {
 
     it('should preserve multiple slashes when collapseSlashes is false', () => {
       const value = 'https://example.com/path//to///feed'
-      const options = { ...defaultOptions, collapseSlashes: false }
+      const options = {
+        ...defaultOptions,
+        collapseSlashes: false,
+      }
       const expected = 'example.com/path//to///feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should collapse a leading run of slashes', () => {
+      const value = 'https://example.com//p/662741/feed'
+      const expected = 'example.com/p/662741/feed'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should keep the slashes of a url carried in the path', () => {
+      const value = 'https://example.com/web/20140327055211/https://example.org/feed'
+      const expected = 'example.com/web/20140327055211/https://example.org/feed'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should keep the slashes of a url carried in the path with an encoded colon', () => {
+      const value = 'https://example.com/l/abc/https%3A//example.org/feed'
+      const expected = 'example.com/l/abc/https%3A//example.org/feed'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should keep the slashes after a lowercase encoded colon', () => {
+      const value = 'https://example.com/l/abc/https%3a//example.org/feed'
+      const expected = 'example.com/l/abc/https%3A//example.org/feed'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should parse a url with no run of slashes when collapsing alone', () => {
+      const value = 'https://EXAMPLE.com:443'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should parse a url with a run of slashes when collapsing alone', () => {
+      const value = 'https://EXAMPLE.com:443//a'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/a'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep a url in standard form when collapsing alone', () => {
+      const value = 'https://example.com/feed?b=2&a=1#top'
+      const options = { collapseSlashes: true }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should collapse a run of slashes when collapsing alone', () => {
+      const value = 'https://example.com/path//to///feed'
+      const options = { collapseSlashes: true }
+      const expected = 'https://example.com/path/to/feed'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should collapse 200 KB of slashes', () => {
+      const value = `https://example.com/${'/'.repeat(200_000)}feed`
+
+      expect(normalizeUrl(value, defaultOptions)).toBe('example.com/feed')
     })
   })
 
@@ -1849,7 +4643,10 @@ describe('normalizeUrl', () => {
 
     it('should preserve hash when stripHash is false', () => {
       const value = 'https://example.com/feed#section'
-      const options = { ...defaultOptions, stripHash: false }
+      const options = {
+        ...defaultOptions,
+        stripHash: false,
+      }
       const expected = 'example.com/feed#section'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1873,7 +4670,10 @@ describe('normalizeUrl', () => {
 
     it('should preserve query order when sortQueryParams is false', () => {
       const value = 'https://example.com/feed?z=3&a=1&m=2'
-      const options = { ...defaultOptions, sortQueryParams: false }
+      const options = {
+        ...defaultOptions,
+        sortQueryParams: false,
+      }
       const expected = 'example.com/feed?z=3&a=1&m=2'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1911,9 +4711,13 @@ describe('normalizeUrl', () => {
 
     it('should sort by decoded key', () => {
       const value = 'https://example.com/feed?b=1&%61=2'
+      const options = {
+        ...defaultOptions,
+        normalizeEncoding: false,
+      }
       const expected = 'example.com/feed?%61=2&b=1'
 
-      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+      expect(normalizeUrl(value, options)).toBe(expected)
     })
 
     it('should drop a trailing separator instead of sorting it to the front', () => {
@@ -1948,7 +4752,10 @@ describe('normalizeUrl', () => {
 
     it('should use custom stripped params when array is provided', () => {
       const value = 'https://example.com/feed?custom=1&keep=2'
-      const options = { ...defaultOptions, stripQueryParams: ['custom'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['custom'],
+      }
       const expected = 'example.com/feed?keep=2'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1957,7 +4764,10 @@ describe('normalizeUrl', () => {
     it('should accept a readonly array of stripped params', () => {
       const value = 'https://example.com/feed?custom=1&keep=2'
       const stripQueryParams = ['custom'] as const
-      const options = { ...defaultOptions, stripQueryParams }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams,
+      }
       const expected = 'example.com/feed?keep=2'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1965,7 +4775,10 @@ describe('normalizeUrl', () => {
 
     it('should strip uppercase tracking parameters', () => {
       const value = 'https://example.com/feed?UTM_SOURCE=twitter&FBCLID=abc&id=123'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source', 'fbclid'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source', 'fbclid'],
+      }
       const expected = 'example.com/feed?id=123'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1973,7 +4786,10 @@ describe('normalizeUrl', () => {
 
     it('should strip mixed case tracking parameters', () => {
       const value = 'https://example.com/feed?Utm_Source=twitter&FbClId=abc&id=123'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source', 'fbclid'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source', 'fbclid'],
+      }
       const expected = 'example.com/feed?id=123'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -1981,7 +4797,10 @@ describe('normalizeUrl', () => {
 
     it('should strip params case-insensitively with multiple variants', () => {
       const value = 'https://example.com/feed?CUSTOM=1&Custom=2&custom=3&keep=4'
-      const options = { ...defaultOptions, stripQueryParams: ['custom'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['custom'],
+      }
       const expected = 'example.com/feed?keep=4'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2001,7 +4820,10 @@ describe('normalizeUrl', () => {
 
     it('should strip empty query left after stripping all params', () => {
       const value = 'https://example.com/feed?utm_source=twitter'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
       const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2009,15 +4831,37 @@ describe('normalizeUrl', () => {
 
     it('should preserve raw encoding of the params it keeps', () => {
       const value = 'https://example.com/feed?utm_source=twitter&path=a/b&when=12:00'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
       const expected = 'example.com/feed?path=a/b&when=12:00'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop a trailing separator left by stripping', () => {
+      const value = 'https://example.com/feed?id=1&utm_source=twitter&'
+      const options = { stripQueryParams: ['utm_source'] }
+      const expected = 'https://example.com/feed?id=1'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop a doubled separator left by stripping', () => {
+      const value = 'https://example.com/feed?id=1&&utm_source=twitter'
+      const options = { stripQueryParams: ['utm_source'] }
+      const expected = 'https://example.com/feed?id=1'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
 
     it('should keep a valueless param that is not stripped', () => {
       const value = 'https://example.com/feed?utm_source=twitter&atom'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
       const expected = 'example.com/feed?atom'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2025,8 +4869,113 @@ describe('normalizeUrl', () => {
 
     it('should match a param for stripping by its decoded key', () => {
       const value = 'https://example.com/feed?utm%5Fsource=twitter&id=123'
-      const options = { ...defaultOptions, stripQueryParams: ['utm_source'] }
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
       const expected = 'example.com/feed?id=123'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should strip a param by name when a function is provided', () => {
+      const value = 'https://example.com/feed?ref=newsletter&id=123'
+      const options: NormalizeOptions = {
+        stripQueryParams: (name) => name === 'ref',
+      }
+      const expected = 'https://example.com/feed?id=123'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should strip a param by value when a function is provided', () => {
+      const value = 'https://example.com/feed?ref=example.org&ref=newsletter'
+      const options: NormalizeOptions = {
+        stripQueryParams: (_name, value) => value === 'example.org',
+      }
+      const expected = 'https://example.com/feed?ref=newsletter'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should strip a param by host when a function is provided', () => {
+      const value = 'https://example.com/post?ref=example.com&ref=example.org'
+      const options: NormalizeOptions = {
+        stripQueryParams: (_name, value, url) => value === url.hostname,
+      }
+      const expected = 'https://example.com/post?ref=example.org'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep the raw encoding of the params a function keeps', () => {
+      const value = 'https://example.com/feed?utm_source=twitter&path=a/b&q=caf%c3%a9+au+lait&atom'
+      const options: NormalizeOptions = {
+        stripQueryParams: (name) => name === 'utm_source',
+      }
+      const expected = 'https://example.com/feed?path=a/b&q=caf%c3%a9+au+lait&atom'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should pass a function the decoded name and value', () => {
+      const value = 'https://example.com/feed?utm%5Fsource+id=a%2Fb+c&id=123'
+      const options: NormalizeOptions = {
+        stripQueryParams: (name, value) => name === 'utm_source id' && value === 'a/b c',
+      }
+      const expected = 'https://example.com/feed?id=123'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should pass a function an undefined value for a param with no equals sign', () => {
+      const value = 'https://example.com/feed?atom&empty=&id=123'
+      const options: NormalizeOptions = {
+        stripQueryParams: (_name, value) => value === undefined,
+      }
+      const expected = 'https://example.com/feed?empty=&id=123'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should pass a function the name in its original case', () => {
+      const value = 'https://example.com/feed?Ref=newsletter&ref=homepage'
+      const options: NormalizeOptions = {
+        stripQueryParams: (name) => name === 'Ref',
+      }
+      const expected = 'https://example.com/feed?ref=homepage'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop empty pairs when a function is provided', () => {
+      const value = 'https://example.com/feed?id=1&&ref=newsletter&'
+      const options: NormalizeOptions = {
+        stripQueryParams: (name) => name === 'ref',
+      }
+      const expected = 'https://example.com/feed?id=1'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop the second question mark of a doubled one when stripping params', () => {
+      const value = 'https://example.com/feed??page=2'
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
+      const expected = 'example.com/feed?page=2'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should drop a query of only a question mark when stripping params', () => {
+      const value = 'https://example.com/feed??'
+      const options = {
+        ...defaultOptions,
+        stripQueryParams: ['utm_source'],
+      }
+      const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
@@ -2035,7 +4984,10 @@ describe('normalizeUrl', () => {
   describe('query string stripping', () => {
     it('should strip entire query string when stripQuery is true', () => {
       const value = 'https://example.com/feed?a=1&b=2&c=3'
-      const options = { ...defaultOptions, stripQuery: true }
+      const options = {
+        ...defaultOptions,
+        stripQuery: true,
+      }
       const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2059,7 +5011,10 @@ describe('normalizeUrl', () => {
 
     it('should remove empty query string when sortQueryParams is false', () => {
       const value = 'https://example.com/feed?'
-      const options = { ...defaultOptions, sortQueryParams: false }
+      const options = {
+        ...defaultOptions,
+        sortQueryParams: false,
+      }
       const expected = 'example.com/feed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2067,15 +5022,33 @@ describe('normalizeUrl', () => {
 
     it('should remove empty query string followed by a fragment', () => {
       const value = 'https://example.com/feed?#top'
-      const options = { ...defaultOptions, stripHash: false }
+      const options = {
+        ...defaultOptions,
+        stripHash: false,
+      }
       const expected = 'example.com/feed#top'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should remove empty query string followed by a fragment holding a question mark', () => {
+      const value = 'https://example.com/feed?#top?page=2'
+      const options = {
+        ...defaultOptions,
+        stripHash: false,
+      }
+      const expected = 'example.com/feed#top?page=2'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
 
     it('should preserve empty query string when stripEmptyQuery is false', () => {
       const value = 'https://example.com/feed?'
-      const options = { ...defaultOptions, sortQueryParams: false, stripEmptyQuery: false }
+      const options = {
+        ...defaultOptions,
+        sortQueryParams: false,
+        stripEmptyQuery: false,
+      }
       const expected = 'example.com/feed?'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2092,7 +5065,10 @@ describe('normalizeUrl', () => {
 
     it('should lowercase query param names when lowercaseQuery is true', () => {
       const value = 'https://example.com/feed?Format=rss'
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?format=rss'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2100,7 +5076,10 @@ describe('normalizeUrl', () => {
 
     it('should lowercase query param values when lowercaseQuery is true', () => {
       const value = 'https://example.com/feed?format=RSS'
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?format=rss'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2108,7 +5087,10 @@ describe('normalizeUrl', () => {
 
     it('should lowercase both names and values when lowercaseQuery is true', () => {
       const value = 'https://example.com/feed?Format=RSS'
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?format=rss'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2116,7 +5098,10 @@ describe('normalizeUrl', () => {
 
     it('should handle multiple query params', () => {
       const value = 'https://example.com/feed?A=X&B=Y'
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?a=x&b=y'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2124,7 +5109,10 @@ describe('normalizeUrl', () => {
 
     it('should handle empty query value', () => {
       const value = 'https://example.com/feed?Key='
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?key='
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2132,7 +5120,11 @@ describe('normalizeUrl', () => {
 
     it('should work with sortQueryParams', () => {
       const value = 'https://example.com/feed?Z=1&A=2'
-      const options = { ...defaultOptions, lowercaseQuery: true, sortQueryParams: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+        sortQueryParams: true,
+      }
       const expected = 'example.com/feed?a=2&z=1'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2140,16 +5132,22 @@ describe('normalizeUrl', () => {
 
     it('should preserve raw encoding while lowercasing', () => {
       const value = 'https://example.com/feed?Path=A/B&When=12:00'
-      const options = { ...defaultOptions, lowercaseQuery: true }
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
       const expected = 'example.com/feed?path=a/b&when=12:00'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
 
     it('should leave percent escapes alone when lowercasing', () => {
-      const value = 'https://example.com/feed?Q=A%2FB'
-      const options = { ...defaultOptions, lowercaseQuery: true }
-      const expected = 'example.com/feed?q=a%2Fb'
+      const value = 'https://example.com/feed?Q=A%26B'
+      const options = {
+        ...defaultOptions,
+        lowercaseQuery: true,
+      }
+      const expected = 'example.com/feed?q=a%26b'
 
       expect(normalizeUrl(value, options)).toBe(expected)
     })
@@ -2177,9 +5175,122 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
+    it('should keep reserved characters encoded', () => {
+      const value = 'https://example.com/a%2Bb%3Dc%26d%2ce'
+      const expected = 'example.com/a%2Bb%3Dc%26d%2Ce'
+
+      expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should decode unreserved characters and uppercase hex in the query', () => {
+      const value = 'https://example.com/feed?q=%7e%41%e0'
+      const expected = 'https://example.com/feed?q=~A%E0'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should keep the escapes that shape a query', () => {
+      const value = 'https://example.com/feed?a%3Db=c%26d%2Be%25f%23g'
+      const expected = 'https://example.com/feed?a%3Db=c%26d%2Be%25f%23g'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should decode an equals sign in a value, which a form decoder reads the same', () => {
+      const value = 'https://example.com/feed?q=a%3Db'
+      const expected = 'https://example.com/feed?q=a=b'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should decode the reserved characters a query value holds as written', () => {
+      const value =
+        'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery%3Ayuumei%2F24250483'
+      const expected =
+        'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery:yuumei/24250483'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should give a query one spelling whichever characters it escapes', () => {
+      const escaped = 'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20%28spv%29%21%2A'
+      const raw = 'https://x.blogs.sapo.pt/data/rss?tag=ponto+verde+(spv)!*'
+
+      expect(normalizeUrl(escaped, { normalizeEncoding: true })).toBe(
+        normalizeUrl(raw, { normalizeEncoding: true }),
+      )
+    })
+
+    it('should agree on a query that mixes raw and escaped spellings across pairs', () => {
+      const mixed = 'https://w.example/index.php?title=Special:RecentChanges&target=Category%3AFoo'
+      const escaped =
+        'https://w.example/index.php?title=Special%3ARecentChanges&target=Category%3AFoo'
+
+      expect(normalizeUrl(mixed, { normalizeEncoding: true })).toBe(
+        normalizeUrl(escaped, { normalizeEncoding: true }),
+      )
+    })
+
+    it('should keep an escaped semicolon, which a legacy server splits pairs on', () => {
+      const value = 'https://example.com/feed?q=a%3Bb&r=c;d'
+      const expected = 'https://example.com/feed?q=a%3Bb&r=c;d'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should keep an empty value, a bare name and repeated names in their order', () => {
+      const value = 'https://example.com/feed?a=&b&c=1&c=2'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should keep a malformed escape and a lone percent as written', () => {
+      const value = 'https://example.com/feed?q=%zz%'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should give the same query when normalized twice', () => {
+      const values = [
+        'https://x.example/rss?tag=fim+(de)+ano!&q=a%3Db',
+        'https://example.com/feed?a=%E0%A4&b=%C3%A9+x',
+        'https://example.com/feed?q=gallery%3Auser%2F1&n=a%26b%3Bc',
+      ]
+
+      for (const value of values) {
+        const once = normalizeUrl(value, { normalizeEncoding: true })
+
+        expect(normalizeUrl(once, { normalizeEncoding: true })).toBe(once)
+      }
+    })
+
+    it('should keep a non-ASCII value in its UTF-8 escapes', () => {
+      const value = 'https://example.com/feed?q=%c3%a9t%C3%A9'
+      const expected = 'https://example.com/feed?q=%C3%A9t%C3%A9'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should decode unreserved characters and uppercase hex in the fragment', () => {
+      const value = 'https://example.com/feed#%7e%41%3a'
+      const expected = 'https://example.com/feed#~A%3A'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should keep an empty query when the fragment is encoded', () => {
+      const value = 'https://example.com/feed?#%41'
+      const expected = 'https://example.com/feed?#A'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
     it('should preserve encoding when normalizeEncoding is false', () => {
       const value = 'https://example.com/path%2Dto%2Dfeed'
-      const options = { ...defaultOptions, normalizeEncoding: false }
+      const options = {
+        ...defaultOptions,
+        normalizeEncoding: false,
+      }
       const expected = 'example.com/path%2Dto%2Dfeed'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2210,7 +5321,10 @@ describe('normalizeUrl', () => {
 
     it('should skip unicode normalization when normalizeUnicode is false', () => {
       const value = 'https://example.com/cafe\u0301'
-      const options = { ...defaultOptions, normalizeUnicode: false }
+      const options = {
+        ...defaultOptions,
+        normalizeUnicode: false,
+      }
       const expected = 'example.com/cafe%CC%81'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2253,7 +5367,7 @@ describe('normalizeUrl', () => {
     it('should apply minimal normalizations when all options are false', () => {
       const value = 'https://www.example.com:8080/feed/'
       const options: NormalizeOptions = {
-        stripProtocol: false,
+        stripScheme: false,
         stripAuthentication: false,
         stripWww: false,
         stripTrailingSlash: false,
@@ -2302,7 +5416,7 @@ describe('normalizeUrl', () => {
 
     it('should handle special characters in query values', () => {
       const value = 'https://example.com/feed?q=hello+world&tag=%23test'
-      const expected = 'example.com/feed?q=hello+world&tag=%23test'
+      const expected = 'example.com/feed?q=hello%20world&tag=%23test'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
@@ -2337,7 +5451,10 @@ describe('normalizeUrl', () => {
 
     it('should handle hash with special characters', () => {
       const value = 'https://example.com/feed#section/sub?param=1'
-      const options = { ...defaultOptions, stripHash: false }
+      const options = {
+        ...defaultOptions,
+        stripHash: false,
+      }
       const expected = 'example.com/feed#section/sub?param=1'
 
       expect(normalizeUrl(value, options)).toBe(expected)
@@ -2422,6 +5539,85 @@ describe('normalizeUrl', () => {
   })
 })
 
+describe('foldUri', () => {
+  it('should fold the scheme and a leading www', () => {
+    const value = 'http://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an https scheme', () => {
+    const value = 'https://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a uri without a scheme', () => {
+    const value = 'www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a trailing slash', () => {
+    const value = 'http://www.w3.org/2005/Atom/'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an empty trailing hash', () => {
+    const value = 'http://purl.org/dc/elements/1.1/#'
+    const expected = 'purl.org/dc/elements/1.1'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold the case of the whole uri', () => {
+    const value = 'HTTP://WWW.W3.ORG/2005/ATOM'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold surrounding whitespace', () => {
+    const value = ' http://www.w3.org/2005/Atom '
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a scheme missing its colon', () => {
+    const value = 'http//www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should keep a fragment that is not empty', () => {
+    const value = 'http://www.w3.org/1999/xhtml#vocab'
+    const expected = 'w3.org/1999/xhtml#vocab'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a urn and drop its empty hash', () => {
+    const value = 'urn:ietf:params:xml:ns:XMPP#'
+    const expected = 'urn:ietf:params:xml:ns:xmpp'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a bare word', () => {
+    const value = 'Self'
+    const expected = 'self'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+})
+
 describe('stripWww', () => {
   it('should strip a leading www label', () => {
     expect(stripWww('www.example.com')).toBe('example.com')
@@ -2435,8 +5631,16 @@ describe('stripWww', () => {
     expect(stripWww('wwwexample.com')).toBe('wwwexample.com')
   })
 
-  it('should strip only the first www label', () => {
-    expect(stripWww('www.www.example.com')).toBe('www.example.com')
+  it('should strip every leading www label', () => {
+    expect(stripWww('www.www.example.com')).toBe('example.com')
+  })
+
+  it('should keep the last www label when only the top-level domain would remain', () => {
+    expect(stripWww('www.www.com')).toBe('www.com')
+  })
+
+  it('should keep www when only the top-level domain would remain', () => {
+    expect(stripWww('www.com')).toBe('www.com')
   })
 })
 
@@ -2462,7 +5666,615 @@ describe('isIpAddress', () => {
   })
 })
 
+describe('isHostname', () => {
+  it('should accept a dotted name', () => {
+    expect(isHostname('example.com')).toBe(true)
+  })
+
+  it('should accept a hyphen inside a label', () => {
+    expect(isHostname('a-b.example.co.uk')).toBe(true)
+  })
+
+  it('should accept a punycode label', () => {
+    expect(isHostname('xn--bcher-kva.example')).toBe(true)
+  })
+
+  it('should accept an underscore in a label', () => {
+    expect(isHostname('my_site.example.com')).toBe(true)
+  })
+
+  it('should accept an IPv4 address', () => {
+    expect(isHostname('146.75.121.140')).toBe(true)
+  })
+
+  it('should accept a bracketed IPv6 address from URL.hostname', () => {
+    expect(isHostname('[::1]')).toBe(true)
+  })
+
+  it('should accept a single-label host', () => {
+    expect(isHostname('localhost')).toBe(true)
+  })
+
+  it('should accept a final dot', () => {
+    expect(isHostname('example.com.')).toBe(true)
+  })
+
+  it('should accept a label of 63 characters', () => {
+    expect(isHostname(`${'a'.repeat(63)}.example.com`)).toBe(true)
+  })
+
+  it('should reject a comma in a label', () => {
+    expect(isHostname(',ccam.cc')).toBe(false)
+  })
+
+  it('should reject a space in a label', () => {
+    expect(isHostname('exa mple.com')).toBe(false)
+  })
+
+  it('should accept a label starting with a hyphen', () => {
+    const value = '-example.com'
+
+    expect(isHostname(value)).toBe(true)
+  })
+
+  it('should accept a label ending with a hyphen', () => {
+    const value = 'example-.com'
+
+    expect(isHostname(value)).toBe(true)
+  })
+
+  it('should accept a subdomain label ending with a hyphen', () => {
+    const value = 'ok-.example.com'
+
+    expect(isHostname(value)).toBe(true)
+  })
+
+  it('should accept a label starting with two hyphens', () => {
+    const value = '--example.com'
+
+    expect(isHostname(value)).toBe(true)
+  })
+
+  it('should reject an empty label', () => {
+    expect(isHostname('example..com')).toBe(false)
+  })
+
+  it('should reject a label over 63 characters', () => {
+    expect(isHostname(`${'a'.repeat(64)}.example.com`)).toBe(false)
+  })
+
+  it('should reject a lone dot', () => {
+    expect(isHostname('.')).toBe(false)
+  })
+
+  it('should reject an empty string', () => {
+    expect(isHostname('')).toBe(false)
+  })
+
+  it('should read 200 KB of labels', () => {
+    const value = `${'a.'.repeat(100_000)},`
+
+    expect(isHostname(value)).toBe(false)
+  })
+})
+
+describe('createUrlSpellings', () => {
+  it('should swap every plus sign in the query to %20 at once', () => {
+    const value = 'https://example.com/search?q=a+b+c&tag=x+y'
+    const expected = [value, 'https://example.com/search?q=a%20b%20c&tag=x%20y']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should swap every %20 in the query to a plus sign at once', () => {
+    const value = 'https://example.com/search?q=a%20b%20c'
+    const expected = [value, 'https://example.com/search?q=a+b+c']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should swap an at sign in the query to %40', () => {
+    const value = 'https://example.com/feed?user=alice@example.org'
+    const expected = [value, 'https://example.com/feed?user=alice%40example.org']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should swap %40 in the query to an at sign', () => {
+    const value = 'https://example.com/feed?user=alice%40example.org'
+    const expected = [value, 'https://example.com/feed?user=alice@example.org']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should swap a colon in the query to %3A', () => {
+    const value = 'https://example.com/search?q=tag:news'
+    const expected = [value, 'https://example.com/search?q=tag%3Anews']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should swap %3A in the query to a colon', () => {
+    const value = 'https://example.com/search?q=tag%3Anews'
+    const expected = [
+      value,
+      'https://example.com/search?q=tag:news',
+      'https://example.com/search?q=tag%3anews',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should leave a colon in the path as written', () => {
+    const value = 'https://example.com/tag:news/feed'
+
+    expect(createUrlSpellings(value)).toEqual([value])
+  })
+
+  it('should uppercase lowercase percent-escape hex in the path and the query', () => {
+    const value = 'https://example.com/caf%c3%a9/feed?q=a%2cb'
+    const expected = [
+      value,
+      'https://example.com/caf%C3%A9/feed?q=a%2Cb',
+      'https://example.com/caf%C3%A9/feed?q=a,b',
+      'https://example.com/caf%c3%a9/feed?q=a,b',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should lowercase uppercase percent-escape hex in the path and the query', () => {
+    const value = 'https://example.com/caf%C3%A9/feed?q=a%2Cb'
+    const expected = [
+      value,
+      'https://example.com/caf%C3%A9/feed?q=a,b',
+      'https://example.com/caf%c3%a9/feed?q=a%2cb',
+      'https://example.com/caf%c3%a9/feed?q=a,b',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should give both hex cases for a url mixing them', () => {
+    const value = 'https://example.com/caf%C3%a9/feed'
+    const expected = [
+      value,
+      'https://example.com/caf%C3%A9/feed',
+      'https://example.com/caf%c3%a9/feed',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should include the lowercase-hex colon in the query for an uppercase-hex url', () => {
+    const value = 'https://example.com/search?q=a%3Ab'
+
+    expect(createUrlSpellings(value)).toContain('https://example.com/search?q=a%3ab')
+  })
+
+  it('should include the uppercase-hex colon in the query for a lowercase-hex url', () => {
+    const value = 'https://example.com/search?q=a%3ab'
+
+    expect(createUrlSpellings(value)).toContain('https://example.com/search?q=a%3Ab')
+  })
+
+  it('should lowercase the colon a query swap encodes in a url with an escape', () => {
+    const value = 'https://example.com/caf%C3%A9/feed?q=a:b'
+
+    expect(createUrlSpellings(value)).toContain('https://example.com/caf%c3%a9/feed?q=a%3ab')
+  })
+
+  it('should give no lowercase-hex spelling to a url without an escape', () => {
+    const value = 'https://example.com/search?q=a:b'
+    const expected = [value, 'https://example.com/search?q=a%3Ab']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should return at most 24 spellings for a mixed-case url with every kind in the query', () => {
+    const value = 'https://example.com/caf%C3%a9/feed?q=a+b:c@d'
+
+    expect(createUrlSpellings(value)).toHaveLength(24)
+  })
+
+  it('should combine every spelling of two kinds in the query', () => {
+    const value = 'https://example.com/feed?q=a+b&user=alice@example.org'
+    const expected = [
+      value,
+      'https://example.com/feed?q=a%20b&user=alice%40example.org',
+      'https://example.com/feed?q=a+b&user=alice%40example.org',
+      'https://example.com/feed?q=a%20b&user=alice@example.org',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should combine every spelling of three kinds in the query', () => {
+    const value = 'https://example.com/feed?q=a+b:c@d'
+    const expected = [
+      value,
+      'https://example.com/feed?q=a%20b%3Ac%40d',
+      'https://example.com/feed?q=a+b:c%40d',
+      'https://example.com/feed?q=a+b%3Ac@d',
+      'https://example.com/feed?q=a+b%3Ac%40d',
+      'https://example.com/feed?q=a%20b:c@d',
+      'https://example.com/feed?q=a%20b:c%40d',
+      'https://example.com/feed?q=a%20b%3Ac@d',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should include the encoded colons with plus signs for a query written with colons and %20', () => {
+    const value = 'https://example.com/search?q=by:spyed%20sort:time%20meta:all'
+
+    expect(createUrlSpellings(value)).toContain(
+      'https://example.com/search?q=by%3Aspyed+sort%3Atime+meta%3Aall',
+    )
+  })
+
+  it('should combine the hex case with the query spellings and leave the rest of the path', () => {
+    const value = 'https://example.com/caf%c3%a9/a+b:c@d/feed?q=a+b'
+    const expected = [
+      value,
+      'https://example.com/caf%C3%A9/a+b:c@d/feed?q=a+b',
+      'https://example.com/caf%c3%a9/a+b:c@d/feed?q=a%20b',
+      'https://example.com/caf%C3%A9/a+b:c@d/feed?q=a%20b',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should give both directions when the query holds both spellings', () => {
+    const value = 'https://example.com/search?q=a+b%20c'
+    const expected = [
+      value,
+      'https://example.com/search?q=a+b+c',
+      'https://example.com/search?q=a%20b%20c',
+    ]
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should return one spelling per combination however often each kind repeats', () => {
+    const value = `https://example.com/search?q=${'a+b:'.repeat(1000)}`
+
+    expect(createUrlSpellings(value)).toHaveLength(4)
+  })
+
+  it('should finish a 200 KB query of plus signs and colons', () => {
+    const value = `https://example.com/search?q=${'+:'.repeat(100_000)}`
+
+    expect(createUrlSpellings(value)).toEqual([
+      value,
+      `https://example.com/search?q=${'%20%3A'.repeat(100_000)}`,
+      `https://example.com/search?q=${'+%3A'.repeat(100_000)}`,
+      `https://example.com/search?q=${'%20:'.repeat(100_000)}`,
+    ])
+  })
+
+  it('should leave an at sign in the path as written', () => {
+    const value = 'https://example.com/@alice/feed'
+
+    expect(createUrlSpellings(value)).toEqual([value])
+  })
+
+  it('should leave a plus sign and %20 in the path as written', () => {
+    const value = 'https://example.com/a+b/c%20d/feed'
+
+    expect(createUrlSpellings(value)).toEqual([value])
+  })
+
+  it('should leave the fragment as written', () => {
+    const value = 'https://example.com/feed?q=a+b#c+d'
+    const expected = [value, 'https://example.com/feed?q=a%20b#c+d']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should leave a question mark in the fragment as written', () => {
+    const value = 'https://example.com/feed#a?b+c'
+
+    expect(createUrlSpellings(value)).toEqual([value])
+  })
+
+  it('should return the url alone when nothing can be spelled another way', () => {
+    const value = 'https://example.com/feed?q=ab'
+
+    expect(createUrlSpellings(value)).toEqual([value])
+  })
+
+  it('should spell a reserved character in the query both written and escaped', () => {
+    const value = 'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery:yuumei/24250483'
+
+    expect(createUrlSpellings(value)).toContain(
+      'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery%3Ayuumei%2F24250483',
+    )
+  })
+
+  it('should try the url, then the query written and encoded throughout, before any mix', () => {
+    const value = 'https://example.com/feed?q=a%3Ab/c'
+    const expected = [
+      value,
+      'https://example.com/feed?q=a:b/c',
+      'https://example.com/feed?q=a%3Ab%2Fc',
+    ]
+
+    const spellings = createUrlSpellings(value)
+
+    expect(spellings.slice(0, 3)).toEqual(expected)
+  })
+
+  it('should try every mix of four kinds in the query', () => {
+    const value = 'https://example.com/feed?q=a:b/c,d(e'
+
+    expect(createUrlSpellings(value)).toHaveLength(16)
+  })
+
+  it('should leave a slash in the path as written', () => {
+    const value = 'https://example.com/a/b/feed?q=c:d'
+    const spellings = createUrlSpellings(value)
+
+    for (const spelling of spellings) {
+      expect(spelling.startsWith('https://example.com/a/b/feed?')).toBe(true)
+    }
+  })
+
+  it('should swap a dollar sign and an apostrophe in the query', () => {
+    const value = "https://example.com/feed?q=a$b'c"
+
+    expect(createUrlSpellings(value)).toContain('https://example.com/feed?q=a%24b%27c')
+  })
+
+  it('should try only the query written and encoded throughout past four kinds', () => {
+    const value = 'https://example.com/feed?q=a:b/c,d(e)'
+    const expected = [value, 'https://example.com/feed?q=a%3Ab%2Fc%2Cd%28e%29']
+
+    expect(createUrlSpellings(value)).toEqual(expected)
+  })
+
+  it('should spell a raw query in the strict form a handler stores', () => {
+    const value = 'https://alice.blogs.sapo.pt/data/rss?tag=fim%20(de)%20ano!'
+
+    expect(createUrlSpellings(value)).toContain(
+      'https://alice.blogs.sapo.pt/data/rss?tag=fim%20%28de%29%20ano%21',
+    )
+  })
+
+  it('should spell an escaped reserved character in the query as written', () => {
+    const value = 'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20%28spv%29'
+
+    expect(createUrlSpellings(value)).toContain(
+      'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20(spv)',
+    )
+  })
+})
+
+describe('createUrlVariants', () => {
+  it('should return every scheme, www and trailing slash variant', () => {
+    const expected = [
+      'https://example.com/feed',
+      'https://example.com/feed/',
+      'https://www.example.com/feed',
+      'https://www.example.com/feed/',
+      'http://example.com/feed',
+      'http://example.com/feed/',
+      'http://www.example.com/feed',
+      'http://www.example.com/feed/',
+    ]
+
+    expect(createUrlVariants('https://example.com/feed')).toEqual(expected)
+  })
+
+  it('should return the same variants for a URL with www and a trailing slash', () => {
+    const expected = [
+      'https://example.com/feed',
+      'https://example.com/feed/',
+      'https://www.example.com/feed',
+      'https://www.example.com/feed/',
+      'http://example.com/feed',
+      'http://example.com/feed/',
+      'http://www.example.com/feed',
+      'http://www.example.com/feed/',
+    ]
+
+    expect(createUrlVariants('http://www.example.com/feed/')).toEqual(expected)
+  })
+
+  it('should skip the trailing slash after a file extension', () => {
+    const expected = [
+      'https://example.com/feed.xml',
+      'https://www.example.com/feed.xml',
+      'http://example.com/feed.xml',
+      'http://www.example.com/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.com/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the trailing slash after an uncommon file extension', () => {
+    const expected = [
+      'https://example.com/news.ashx',
+      'https://www.example.com/news.ashx',
+      'http://example.com/news.ashx',
+      'http://www.example.com/news.ashx',
+    ]
+
+    expect(createUrlVariants('https://example.com/news.ashx')).toEqual(expected)
+  })
+
+  it('should keep the trailing slash a URL has after a file extension', () => {
+    const expected = [
+      'https://example.com/feed.xml',
+      'https://example.com/feed.xml/',
+      'https://www.example.com/feed.xml',
+      'https://www.example.com/feed.xml/',
+      'http://example.com/feed.xml',
+      'http://example.com/feed.xml/',
+      'http://www.example.com/feed.xml',
+      'http://www.example.com/feed.xml/',
+    ]
+
+    expect(createUrlVariants('https://example.com/feed.xml/')).toEqual(expected)
+  })
+
+  it('should add the trailing slash after a segment ending in a version number', () => {
+    const expected = [
+      'https://example.com/rss/2.0',
+      'https://example.com/rss/2.0/',
+      'https://www.example.com/rss/2.0',
+      'https://www.example.com/rss/2.0/',
+      'http://example.com/rss/2.0',
+      'http://example.com/rss/2.0/',
+      'http://www.example.com/rss/2.0',
+      'http://www.example.com/rss/2.0/',
+    ]
+
+    expect(createUrlVariants('https://example.com/rss/2.0')).toEqual(expected)
+  })
+
+  it('should add the trailing slash when only a directory has a dot', () => {
+    const expected = [
+      'https://example.com/v1.beta/feed',
+      'https://example.com/v1.beta/feed/',
+      'https://www.example.com/v1.beta/feed',
+      'https://www.example.com/v1.beta/feed/',
+      'http://example.com/v1.beta/feed',
+      'http://example.com/v1.beta/feed/',
+      'http://www.example.com/v1.beta/feed',
+      'http://www.example.com/v1.beta/feed/',
+    ]
+
+    expect(createUrlVariants('https://example.com/v1.beta/feed')).toEqual(expected)
+  })
+
+  it('should return one path variant for the root path', () => {
+    const expected = [
+      'https://example.com/',
+      'https://www.example.com/',
+      'http://example.com/',
+      'http://www.example.com/',
+    ]
+
+    expect(createUrlVariants('https://example.com')).toEqual(expected)
+  })
+
+  it('should keep the query', () => {
+    const expected = [
+      'https://example.com/feed?format=rss',
+      'https://example.com/feed/?format=rss',
+      'https://www.example.com/feed?format=rss',
+      'https://www.example.com/feed/?format=rss',
+      'http://example.com/feed?format=rss',
+      'http://example.com/feed/?format=rss',
+      'http://www.example.com/feed?format=rss',
+      'http://www.example.com/feed/?format=rss',
+    ]
+
+    expect(createUrlVariants('https://example.com/feed?format=rss')).toEqual(expected)
+  })
+
+  it('should keep the port', () => {
+    const expected = [
+      'https://example.com:8080/feed.xml',
+      'https://www.example.com:8080/feed.xml',
+      'http://example.com:8080/feed.xml',
+      'http://www.example.com:8080/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.com:8080/feed.xml')).toEqual(expected)
+  })
+
+  it('should keep the credentials', () => {
+    const expected = [
+      'https://user:secret@example.com/feed.xml',
+      'https://user:secret@www.example.com/feed.xml',
+      'http://user:secret@example.com/feed.xml',
+      'http://user:secret@www.example.com/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://user:secret@example.com/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a subdomain', () => {
+    const expected = ['https://blog.example.com/feed.xml', 'http://blog.example.com/feed.xml']
+
+    expect(createUrlVariants('https://blog.example.com/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for an IP address', () => {
+    const expected = ['https://192.0.2.1/feed.xml', 'http://192.0.2.1/feed.xml']
+
+    expect(createUrlVariants('https://192.0.2.1/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a single-label host', () => {
+    const expected = ['https://localhost/feed.xml', 'http://localhost/feed.xml']
+
+    expect(createUrlVariants('https://localhost/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a platform subdomain', () => {
+    const expected = [
+      'https://blog.tumblr.com/rss',
+      'https://blog.tumblr.com/rss/',
+      'http://blog.tumblr.com/rss',
+      'http://blog.tumblr.com/rss/',
+    ]
+
+    expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
+  })
+
+  it('should keep the www of a subdomain spelled with one', () => {
+    const expected = [
+      'https://ncbi.nlm.nih.gov/pubmed',
+      'https://ncbi.nlm.nih.gov/pubmed/',
+      'https://www.ncbi.nlm.nih.gov/pubmed',
+      'https://www.ncbi.nlm.nih.gov/pubmed/',
+      'http://ncbi.nlm.nih.gov/pubmed',
+      'http://ncbi.nlm.nih.gov/pubmed/',
+      'http://www.ncbi.nlm.nih.gov/pubmed',
+      'http://www.ncbi.nlm.nih.gov/pubmed/',
+    ]
+
+    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
+  })
+
+  it('should keep the www variant for a registered name under a two-label suffix', () => {
+    const expected = [
+      'https://example.co.uk/feed.xml',
+      'https://www.example.co.uk/feed.xml',
+      'http://example.co.uk/feed.xml',
+      'http://www.example.co.uk/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.co.uk/feed.xml')).toEqual(expected)
+  })
+
+  it('should return an empty array for a scheme other than http and https', () => {
+    expect(createUrlVariants('ftp://example.com/feed.xml')).toHaveLength(0)
+  })
+
+  it('should return an empty array for a string that is not a URL', () => {
+    expect(createUrlVariants('not a url')).toHaveLength(0)
+  })
+})
+
 describe('getRegistrableDomain', () => {
+  it('should read the suffix of a host of 100000 labels', () => {
+    const value = `https://${'a.'.repeat(100000)}example.co.uk/`
+
+    expect(getRegistrableDomain(value, { suffixes: ['uk', 'co.uk'] })).toBe('example.co.uk')
+  })
+
+  it('should read a suffix rule written in Unicode on a host of many labels', () => {
+    const value = `https://${'a.'.repeat(1000)}example.公司.cn/`
+
+    expect(getRegistrableDomain(value, { suffixes: ['cn', '公司.cn'] })).toBe(
+      'example.xn--55qx5d.cn',
+    )
+  })
+
   it('should return the host when it is already registrable', () => {
     expect(getRegistrableDomain('https://example.com/feed')).toBe('example.com')
   })
@@ -2476,8 +6288,8 @@ describe('getRegistrableDomain', () => {
   })
 
   it('should group blogs on a hosting platform', () => {
-    expect(getRegistrableDomain('https://alice.wordpress.org/feed')).toBe('wordpress.org')
-    expect(getRegistrableDomain('https://bob.wordpress.org/feed')).toBe('wordpress.org')
+    expect(getRegistrableDomain('https://alice.example.org/feed')).toBe('example.org')
+    expect(getRegistrableDomain('https://bob.example.org/feed')).toBe('example.org')
   })
 
   it('should keep the registrable label under a country code suffix', () => {
@@ -2490,7 +6302,13 @@ describe('getRegistrableDomain', () => {
   // A two-letter suffix alone does not make the label before it a public suffix.
   it('should not mistake a short domain for a country code suffix', () => {
     expect(getRegistrableDomain('https://blog.example.io/feed')).toBe('example.io')
-    expect(getRegistrableDomain('https://pages.github.io/feed')).toBe('github.io')
+  })
+
+  it('should not read a two-letter ending that names no country as a country code', () => {
+    const value = 'https://news.example.co.zz/feed'
+    const expected = 'co.zz'
+
+    expect(getRegistrableDomain(value)).toBe(expected)
   })
 
   it('should ignore a port', () => {
@@ -2518,5 +6336,594 @@ describe('getRegistrableDomain', () => {
 
   it('should return undefined for an unparseable URL', () => {
     expect(getRegistrableDomain('not a url')).toBeUndefined()
+  })
+
+  it('should lowercase the host of a non-HTTP URL', () => {
+    expect(getRegistrableDomain('foo://WWW.Example.COM/')).toBe('example.com')
+  })
+
+  describe('with suffixes', () => {
+    const suffixes = [
+      'example',
+      'co.example',
+      '*.wild.example',
+      '!keep.wild.example',
+      'bücher.example',
+    ]
+
+    it('should keep the label before a multi-label rule', () => {
+      const value = 'https://shop.co.example/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('shop.co.example')
+    })
+
+    it('should treat a wildcard rule as matching any one label', () => {
+      const value = 'https://a.b.wild.example/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('a.b.wild.example')
+    })
+
+    it('should let an exception rule win over a wildcard', () => {
+      const value = 'https://www.keep.wild.example/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('keep.wild.example')
+    })
+
+    it('should fall back to the last label when no rule matches', () => {
+      const value = 'https://blog.example.test/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('example.test')
+    })
+
+    it('should return a host that is itself a public suffix unchanged', () => {
+      const value = 'https://co.example/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('co.example')
+    })
+
+    it('should match a rule written in Unicode against a punycode host', () => {
+      const value = 'https://shop.bücher.example/feed'
+
+      expect(getRegistrableDomain(value, { suffixes })).toBe('shop.xn--bcher-kva.example')
+    })
+
+    it('should match a rule written in uppercase', () => {
+      const value = 'https://shop.co.example/feed'
+      const options = { suffixes: ['CO.EXAMPLE'] }
+
+      expect(getRegistrableDomain(value, options)).toBe('shop.co.example')
+    })
+
+    it('should drop every subdomain above the registrable domain', () => {
+      const value = 'https://feeds.blog.example.com/atom'
+      const options = { suffixes: ['com'] }
+
+      expect(getRegistrableDomain(value, options)).toBe('example.com')
+    })
+  })
+})
+
+describe('isBrandDomainOf', () => {
+  it('should return true for a host on the brand domain', () => {
+    const value = 'https://alice.example.com/feed'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for the brand under another ending', () => {
+    const value = 'https://alice.example.de/feed'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for the brand under a country code suffix', () => {
+    const value = 'https://alice.example.com.br/feed'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for the bare brand domain', () => {
+    const value = 'https://example.org'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for any brand in a list', () => {
+    const value = 'https://alice.example.net/'
+
+    expect(isBrandDomainOf(value, ['test', 'example'])).toBe(true)
+  })
+
+  it('should match the brand in any case', () => {
+    const value = 'https://Alice.EXAMPLE.com/'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return false for another registrable domain', () => {
+    const value = 'https://alice.example-shop.com/'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+
+  it('should return false for the brand as a subdomain of another domain', () => {
+    const value = 'https://example.test.com/'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+
+  it('should return true for a single-label host matching the brand', () => {
+    const value = 'http://localhost/'
+
+    expect(isBrandDomainOf(value, 'localhost')).toBe(true)
+  })
+
+  it('should return false for a single-label host missing its last character', () => {
+    const value = 'http://localhost/'
+
+    expect(isBrandDomainOf(value, 'localhos')).toBe(false)
+  })
+
+  it('should return false for an IP address', () => {
+    const value = 'http://127.0.0.1/'
+
+    expect(isBrandDomainOf(value, '127')).toBe(false)
+  })
+
+  it('should return false for a URL with no host', () => {
+    const value = 'not a url'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+
+  it('should return true for the brand under a two-label country ending outside the common labels', () => {
+    const value = 'https://www.example.it.ao/url'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for the brand under a generic ending of any length', () => {
+    const value = 'https://www.example.cat/'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(true)
+  })
+
+  it('should return true for a brand on a short domain under a country code', () => {
+    const value = 'https://www.ard.de/'
+
+    expect(isBrandDomainOf(value, 'ard')).toBe(true)
+  })
+
+  it('should return true for a short brand under a two-label country ending', () => {
+    const value = 'https://news.bbc.co.uk/'
+
+    expect(isBrandDomainOf(value, 'bbc')).toBe(true)
+  })
+
+  it('should read the ending from suffix rules when given', () => {
+    const value = 'https://alice.example.it.ao/'
+
+    expect(isBrandDomainOf(value, 'example', { suffixes: ['ao'] })).toBe(false)
+    expect(isBrandDomainOf(value, 'example', { suffixes: ['ao', 'it.ao'] })).toBe(true)
+  })
+
+  it('should return false for the brand under a two-letter ending that names no country', () => {
+    const value = 'https://alice.example.co.zz/feed'
+
+    expect(isBrandDomainOf(value, 'example')).toBe(false)
+  })
+})
+
+describe('isRegionHostOf', () => {
+  const domain = 'example.com'
+
+  it('should return true for a region code label in front of the domain', () => {
+    const value = 'https://mx.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
+  })
+
+  it('should return true for a URL instance', () => {
+    const value = new URL('https://mx.example.com/feed')
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
+  })
+
+  it('should return true for a region code outside ISO 3166', () => {
+    const value = 'https://uk.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
+  })
+
+  it('should return true for a numeric region code', () => {
+    const value = 'https://419.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
+  })
+
+  it('should return true for a domain given in mixed case', () => {
+    const value = 'https://mx.example.com/feed'
+    const mixedCaseDomain = 'Example.COM'
+
+    expect(isRegionHostOf(value, mixedCaseDomain)).toBe(true)
+  })
+
+  it('should return true for a fully qualified host with a trailing dot', () => {
+    const value = 'https://mx.example.com./feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(true)
+  })
+
+  it('should return true for a domain given with a trailing dot', () => {
+    const value = 'https://mx.example.com/feed'
+    const dottedDomain = 'example.com.'
+
+    expect(isRegionHostOf(value, dottedDomain)).toBe(true)
+  })
+
+  it('should return false for a two-letter label that names no region', () => {
+    const value = 'https://go.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
+  })
+
+  it('should return false for a region code label behind another label', () => {
+    const value = 'https://www.mx.example.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
+  })
+
+  it('should return false for a host that only ends with the domain', () => {
+    const value = 'https://mxexample.com/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
+  })
+
+  it('should return false for a region code label on another domain', () => {
+    const value = 'https://mx.example.org/feed'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
+  })
+
+  it('should return false for a bare host, which is no URL', () => {
+    const value = 'mx.example.com'
+
+    expect(isRegionHostOf(value, domain)).toBe(false)
+  })
+})
+
+describe('composeFragment', () => {
+  it('should prefix a single parameter with a hash', () => {
+    const value = { t: '30' }
+    const expected = '#t=30'
+
+    expect(composeFragment(value)).toBe(expected)
+  })
+
+  it('should join several parameters in the order given', () => {
+    const value = {
+      t: '30',
+      autoplay: 1,
+    }
+    const expected = '#t=30&autoplay=1'
+
+    expect(composeFragment(value)).toBe(expected)
+  })
+
+  it('should escape a name and a value as composeQuery does', () => {
+    const value = { 'a&b c': 'x%y+z#w@v' }
+    const expected = '#a%26b%20c=x%25y%2Bz%23w@v'
+
+    expect(composeFragment(value)).toBe(expected)
+    expect(composeQuery(value)).toBe('?a%26b%20c=x%25y%2Bz%23w@v')
+  })
+
+  it('should leave out a parameter whose value is empty', () => {
+    const value = {
+      t: '30',
+      autoplay: '',
+    }
+    const expected = '#t=30'
+
+    expect(composeFragment(value)).toBe(expected)
+  })
+
+  it('should return an empty string for an empty record', () => {
+    expect(composeFragment({})).toBe('')
+  })
+
+  it('should return an empty string when nothing is passed', () => {
+    expect(composeFragment()).toBe('')
+  })
+})
+
+describe('filterQuery', () => {
+  const isKept = (name: string) => {
+    return name === 'file' || name.startsWith('size[')
+  }
+
+  it('should keep only the pairs the predicate accepts, in the order written', () => {
+    const value = new URL('https://example.com/embed?utm_source=feed&file=a.ts&ref=home')
+    const expected = '?file=a.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should keep a repeated parameter once per pair', () => {
+    const value = new URL('https://example.com/embed?file=a.ts&file=b.ts')
+    const expected = '?file=a.ts&file=b.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should keep a bracketed name as written', () => {
+    const value = new URL('https://example.com/embed?size[w]=fit')
+    const expected = '?size[w]=fit'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should return an empty string when nothing is kept', () => {
+    const value = new URL('https://example.com/embed?utm_source=feed')
+    const expected = ''
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should return an empty string for a url with no query', () => {
+    const value = new URL('https://example.com/embed')
+    const expected = ''
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should hand the predicate a non-UTF-8 escape as written', () => {
+    const value = new URL('https://example.com/embed?%E9=1&file=a.ts')
+    const isKeptName = (name: string) => name === '%E9'
+    const expected = '?%E9=1'
+
+    expect(filterQuery(value, isKeptName)).toBe(expected)
+  })
+
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/embed??file=a.ts&utm_source=feed')
+    const expected = '??file=a.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
+})
+
+describe('hasQueryParam', () => {
+  it('should find a valueless flag', () => {
+    expect(hasQueryParam('live&t=30', 'live')).toBe(true)
+  })
+
+  it('should find a name in any case', () => {
+    expect(hasQueryParam(new URL('https://example.com/?LIVE'), 'live')).toBe(true)
+  })
+
+  it('should find a parameter with a value', () => {
+    expect(hasQueryParam(new URLSearchParams('t=30'), 't')).toBe(true)
+  })
+
+  it('should return false for a missing parameter', () => {
+    expect(hasQueryParam('t=30', 'live')).toBe(false)
+  })
+
+  it('should return false for an undefined source', () => {
+    expect(hasQueryParam(undefined, 'live')).toBe(false)
+  })
+})
+
+describe('hasFragmentParam', () => {
+  it('should find a valueless flag', () => {
+    expect(hasFragmentParam('#autoplay&t=30', 'autoplay')).toBe(true)
+  })
+
+  it('should find a name in any case', () => {
+    expect(hasFragmentParam(new URL('https://example.com/#AUTOPLAY'), 'autoplay')).toBe(true)
+  })
+
+  it('should read the fragment, not the query', () => {
+    expect(hasFragmentParam(new URL('https://example.com/?autoplay#t=30'), 'autoplay')).toBe(false)
+  })
+
+  it('should return false for an undefined source', () => {
+    expect(hasFragmentParam(undefined, 'autoplay')).toBe(false)
+  })
+})
+
+describe('getHostname', () => {
+  it('should return the hostname of a url', () => {
+    const value = 'https://blog.example.com/feed.xml'
+    const expected = 'blog.example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should drop the trailing dot of a fully qualified hostname', () => {
+    const value = 'https://example.com./feed.xml'
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should read a parsed url', () => {
+    const value = new URL('https://example.com./feed.xml')
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should return undefined for a url without a hostname', () => {
+    const value = 'mailto:editor@example.com'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+})
+
+describe('parseHttpUrl', () => {
+  it('should parse an http url', () => {
+    const value = 'http://example.com/feed.xml'
+    const expected = 'http://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should parse an https url', () => {
+    const value = 'https://example.com/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should resolve a relative url against the base', () => {
+    const value = '/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value, 'https://example.com/blog/')
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should normalize a single-slash scheme', () => {
+    const value = 'http:/example.com/post'
+    const expected = 'http://example.com/post'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should return undefined for another scheme', () => {
+    const value = 'ftp://example.com/feed.xml'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for undefined', () => {
+    expect(parseHttpUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('getWwwPair', () => {
+  it('should pair a bare host with its www form', () => {
+    const value = 'example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should pair a www host with its bare form, bare first', () => {
+    const value = 'www.example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should lowercase the host', () => {
+    const value = 'WWW.Example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host when only the top-level domain would remain', () => {
+    const value = 'www.com'
+    const expected = ['www.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for an IP address', () => {
+    const value = '127.0.0.1'
+    const expected = ['127.0.0.1']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for a single label', () => {
+    const value = 'localhost'
+    const expected = ['localhost']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+})
+
+describe('getQueryPairs', () => {
+  it('should read the pairs of a url in order', () => {
+    const value = new URL('https://example.com/feed?page=2&sort=new')
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read the pairs of a query string', () => {
+    const value = '?page=2&sort=new'
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should decode names and values as a form', () => {
+    const value = '?q=feed+reader&tag%5B%5D=rss'
+    const expected: Array<[string, string]> = [
+      ['q', 'feed reader'],
+      ['tag[]', 'rss'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep an escape that is not UTF-8 as written', () => {
+    const value = '?%E9=1'
+    const expected: Array<[string, string]> = [['%E9', '1']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read a valueless pair as an empty value', () => {
+    const value = '?live'
+    const expected: Array<[string, string]> = [['live', '']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep a repeated name once per value', () => {
+    const value = '?tag=rss&tag=atom'
+    const expected: Array<[string, string]> = [
+      ['tag', 'rss'],
+      ['tag', 'atom'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should return no pairs for a url without a query', () => {
+    const value = new URL('https://example.com/feed')
+
+    expect(getQueryPairs(value)).toHaveLength(0)
   })
 })

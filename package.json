@@ -25,7 +25,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "dist"
@@ -35,15 +36,15 @@
   },
   "scripts": {
     "prepare": "lefthook install",
-    "build": "tsdown src/index.ts --format esm --dts --clean --unbundle --no-fixed-extension",
+    "build": "tsdown --entry.index src/exports/index.ts --format esm --dts --clean --unbundle --no-fixed-extension --root src",
     "test": "bun test"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.2",
-    "kvalita": "^1.24.0",
-    "tsdown": "^0.23.0"
+    "@types/bun": "^1.4.5",
+    "kvalita": "^1.54.0",
+    "tsdown": "0.23.9"
   },
   "dependencies": {
-    "entities": "^8.1.0"
+    "entities": "^9.0.0"
   }
 }
