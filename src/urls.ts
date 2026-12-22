@@ -1226,6 +1226,10 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     return parseUrl(`${scheme}://${url}`) ? `${scheme}://${url}` : url
   }
 
+  if (wwwEmptyPortRegex.test(url)) {
+    return `${scheme}://${url.replace(wwwEmptyPortRegex, '$1')}`
+  }
+
   // Skip if URL already has a real scheme. A scheme may hold a dot, as the registered `z39.50r`
   // and app schemes such as `com.example.app` do, so a dotted name reads as a host only when a
   // port follows the colon, as in `example.com:8080`.
@@ -1396,7 +1400,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   const resolved = parseUrl(repairedUrl, baseUrl)
 
   if (resolved && !isHttpUrl(resolved)) {
-    return addMissingScheme(repairedUrl.replace(wwwEmptyPortRegex, '$1'))
+    return addMissingScheme(repairedUrl)
   }
 
   // The parser takes the scheme from the base and any run of slashes, so the host of `//=example.com`
