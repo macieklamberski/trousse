@@ -91,6 +91,7 @@ export type {
   RepairUrlFn,
   ResolvedUrl,
   ResolveUrlFn,
+  UrlHookCalls,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
