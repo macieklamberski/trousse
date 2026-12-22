@@ -13,8 +13,8 @@ import {
   decodeBase64UrlBinary,
   decodeFormPart,
   decodePath,
+  decodePathSegment,
   decodePercent,
-  decodeSegment,
   encodePathSegment,
   filterQuery,
   fixEscapedAmpersands,
@@ -75,7 +75,7 @@ const defaultOptions: NormalizeOptions = {
   stripTrailingSlash: true,
   stripRootSlash: true,
   collapseSlashes: true,
-  stripHash: true,
+  stripFragment: true,
   sortQueryParams: true,
   stripQuery: false,
   stripEmptyQuery: true,
@@ -895,26 +895,26 @@ describe('getSubdomain', () => {
   })
 })
 
-describe('decodeSegment', () => {
+describe('decodePathSegment', () => {
   it('should decode a percent-encoded segment', () => {
-    expect(decodeSegment('caf%C3%A9')).toBe('café')
+    expect(decodePathSegment('caf%C3%A9')).toBe('café')
   })
 
   it('should decode an encoded slash', () => {
-    expect(decodeSegment('a%2Fb')).toBe('a/b')
+    expect(decodePathSegment('a%2Fb')).toBe('a/b')
   })
 
   it('should return a plain segment unchanged', () => {
-    expect(decodeSegment('photography')).toBe('photography')
+    expect(decodePathSegment('photography')).toBe('photography')
   })
 
   it('should return undefined for a malformed escape', () => {
-    expect(decodeSegment('100%')).toBeUndefined()
-    expect(decodeSegment('%E0%A4%A')).toBeUndefined()
+    expect(decodePathSegment('100%')).toBeUndefined()
+    expect(decodePathSegment('%E0%A4%A')).toBeUndefined()
   })
 
   it('should return undefined for undefined', () => {
-    expect(decodeSegment(undefined)).toBeUndefined()
+    expect(decodePathSegment(undefined)).toBeUndefined()
   })
 })
 
@@ -4689,11 +4689,11 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
-    it('should preserve hash when stripHash is false', () => {
+    it('should preserve hash when stripFragment is false', () => {
       const value = 'https://example.com/feed#section'
       const options = {
         ...defaultOptions,
-        stripHash: false,
+        stripFragment: false,
       }
       const expected = 'example.com/feed#section'
 
@@ -5072,7 +5072,7 @@ describe('normalizeUrl', () => {
       const value = 'https://example.com/feed?#top'
       const options = {
         ...defaultOptions,
-        stripHash: false,
+        stripFragment: false,
       }
       const expected = 'example.com/feed#top'
 
@@ -5083,7 +5083,7 @@ describe('normalizeUrl', () => {
       const value = 'https://example.com/feed?#top?page=2'
       const options = {
         ...defaultOptions,
-        stripHash: false,
+        stripFragment: false,
       }
       const expected = 'example.com/feed#top?page=2'
 
@@ -5421,7 +5421,7 @@ describe('normalizeUrl', () => {
         stripTrailingSlash: false,
         stripRootSlash: false,
         collapseSlashes: false,
-        stripHash: false,
+        stripFragment: false,
         sortQueryParams: false,
         stripQueryParams: [],
         stripEmptyQuery: false,
@@ -5501,7 +5501,7 @@ describe('normalizeUrl', () => {
       const value = 'https://example.com/feed#section/sub?param=1'
       const options = {
         ...defaultOptions,
-        stripHash: false,
+        stripFragment: false,
       }
       const expected = 'example.com/feed#section/sub?param=1'
 

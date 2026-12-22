@@ -325,9 +325,9 @@ export const getSubdomain = (
 }
 
 // A path segment arrives percent-encoded, unlike a query value, which `searchParams` decodes. A
-// malformed escape such as `%E0` returns undefined, so `decodeSegment(value) ?? value` keeps it.
+// malformed escape such as `%E0` returns undefined, so `decodePathSegment(value) ?? value` keeps it.
 // See: https://www.rfc-editor.org/rfc/rfc3986#section-2.1.
-export const decodeSegment = (segment: string | undefined): string | undefined => {
+export const decodePathSegment = (segment: string | undefined): string | undefined => {
   if (segment === undefined) {
     return
   }
@@ -408,7 +408,7 @@ export const toPercentEscape = (character: string): string => {
   return `%${character.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`
 }
 
-const decodePathSegment = (segment: string): string => {
+const decodeComparablePathSegment = (segment: string): string => {
   return decodePercent(segment).replaceAll('%', '%25').replaceAll('/', '%2F')
 }
 
@@ -419,7 +419,7 @@ export const decodePath = (path: string): string => {
     return path
   }
 
-  return path.split('/').map(decodePathSegment).join('/')
+  return path.split('/').map(decodeComparablePathSegment).join('/')
 }
 
 // Decode base64 into the raw binary string (one character per byte). `atob` drops whitespace, so a
@@ -1623,7 +1623,7 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   }
 
   // A bare `#` reads as an empty hash, so href tells whether there is one to drop.
-  if (options.stripHash && parsed.href.includes('#')) {
+  if (options.stripFragment && parsed.href.includes('#')) {
     parsed.hash = ''
   }
 
