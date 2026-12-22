@@ -259,6 +259,40 @@ describe('coerceDate', () => {
     expect(coerceDate(Number.NaN)).toBeUndefined()
   })
 
+  it('should return undefined for a date string printed from NaN fields', () => {
+    const value = ', NaN  NaN NaN:NaN:NaN +0200'
+
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  const offsetOnlyStrings: Array<string> = [
+    '+0200',
+    '-0700',
+    '+02:00',
+    'GMT+0200',
+    'Tue +0200',
+    'Invalid Date +0200',
+    ', undefined  undefined undefined:undefined:undefined +0200',
+  ]
+
+  it.each(offsetOnlyStrings)('should return undefined for the offset-only string %s', (value) => {
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  it('should parse an ISO date with an offset', () => {
+    const value = '2025-06-10T14:30:00+02:00'
+    const expected = new Date('2025-06-10T12:30:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
+  it('should parse an RFC 822 date string', () => {
+    const value = 'Tue, 10 Jun 2025 14:30:00 +0200'
+    const expected = new Date('2025-06-10T12:30:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
   it('should return undefined for boolean, object, array', () => {
     expect(coerceDate(true)).toBeUndefined()
     expect(coerceDate({ date: '2026-01-01' })).toBeUndefined()

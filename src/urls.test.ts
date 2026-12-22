@@ -3946,6 +3946,51 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  it('should drop a second doubled scheme the first repair uncovers', () => {
+    const value = 'http://http://http://example.com/a'
+    const expected = 'http://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop junk opening the host of a scheme-relative url with a base', () => {
+    const value = '//=example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop junk closing a host behind three slashes with a base', () => {
+    const value = '///example.com,/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop junk opening a host behind a control character with a base', () => {
+    const value = '\u0001//=example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep a url that ten passes do not settle as written', () => {
+    const value = `${'http://'.repeat(100_000)}http://example.com/a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a scheme-relative url with a sound host as written with a base', () => {
+    const value = '//example.com/a b'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = '//example.com/a b'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
   const noBaseBareValues = [
     'example.com/feed',
     'www.example.com/feed',
@@ -6245,13 +6290,8 @@ describe('createUrlVariants', () => {
     expect(createUrlVariants('https://user:secret@example.com/feed.xml')).toEqual(expected)
   })
 
-  it('should keep a subdomain under the www variant', () => {
-    const expected = [
-      'https://blog.example.com/feed.xml',
-      'https://www.blog.example.com/feed.xml',
-      'http://blog.example.com/feed.xml',
-      'http://www.blog.example.com/feed.xml',
-    ]
+  it('should skip the www variant for a subdomain', () => {
+    const expected = ['https://blog.example.com/feed.xml', 'http://blog.example.com/feed.xml']
 
     expect(createUrlVariants('https://blog.example.com/feed.xml')).toEqual(expected)
   })
@@ -6266,6 +6306,43 @@ describe('createUrlVariants', () => {
     const expected = ['https://localhost/feed.xml', 'http://localhost/feed.xml']
 
     expect(createUrlVariants('https://localhost/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a platform subdomain', () => {
+    const expected = [
+      'https://blog.tumblr.com/rss',
+      'https://blog.tumblr.com/rss/',
+      'http://blog.tumblr.com/rss',
+      'http://blog.tumblr.com/rss/',
+    ]
+
+    expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
+  })
+
+  it('should keep the www of a subdomain spelled with one', () => {
+    const expected = [
+      'https://ncbi.nlm.nih.gov/pubmed',
+      'https://ncbi.nlm.nih.gov/pubmed/',
+      'https://www.ncbi.nlm.nih.gov/pubmed',
+      'https://www.ncbi.nlm.nih.gov/pubmed/',
+      'http://ncbi.nlm.nih.gov/pubmed',
+      'http://ncbi.nlm.nih.gov/pubmed/',
+      'http://www.ncbi.nlm.nih.gov/pubmed',
+      'http://www.ncbi.nlm.nih.gov/pubmed/',
+    ]
+
+    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
+  })
+
+  it('should keep the www variant for a registered name under a two-label suffix', () => {
+    const expected = [
+      'https://example.co.uk/feed.xml',
+      'https://www.example.co.uk/feed.xml',
+      'http://example.co.uk/feed.xml',
+      'http://www.example.co.uk/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.co.uk/feed.xml')).toEqual(expected)
   })
 
   it('should return an empty array for a scheme other than http and https', () => {
@@ -6942,5 +7019,53 @@ describe('getQueryPairs', () => {
     const value = new URL('https://example.com/feed')
 
     expect(getQueryPairs(value)).toHaveLength(0)
+  })
+})
+
+describe('repairUrl then resolveUrl on random strings', () => {
+  // biome-ignore format: One fragment per line would hide what the list covers.
+  const fragments = [
+    'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
+    'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
+    '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
+    ']', '\\', '\\/', '\\u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    'http://example.com/', '//example.com/', 'http//example.com/',
+  ]
+
+  // A fixed seed, so a failing string fails again on the next run.
+  const generateStrings = (count: number): Array<string> => {
+    let seed = 12345
+
+    const pick = (limit: number): number => {
+      seed ^= seed << 13
+      seed ^= seed >>> 17
+      seed ^= seed << 5
+
+      return (seed >>> 0) % limit
+    }
+
+    return Array.from({ length: count }, () => {
+      return Array.from({ length: 1 + pick(9) }, () => fragments[pick(fragments.length)]).join('')
+    })
+  }
+
+  const values = generateStrings(20_000)
+
+  const baseUrls: Array<string | undefined> = [undefined, 'https://example.org/blog/post']
+
+  it.each(baseUrls)('should answer a second run with the same url for the base %s', (baseUrl) => {
+    const changed = values.filter((value) => {
+      const repaired = repairUrl(value, baseUrl)
+      const resolved = resolveUrl(repaired, baseUrl)
+
+      if (repairUrl(repaired, baseUrl) !== repaired) {
+        return true
+      }
+
+      return !!resolved && resolveUrl(repairUrl(resolved, baseUrl), baseUrl) !== resolved
+    })
+    const expected: Array<string> = []
+
+    expect(changed).toEqual(expected)
   })
 })
