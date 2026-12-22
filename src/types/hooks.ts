@@ -1,3 +1,5 @@
+import type { Nullish } from '../types.js'
+
 declare const urlStage: unique symbol
 
 // One key with a different literal per stage, so no stage is assignable to another, and each is
@@ -56,34 +58,45 @@ export type UrlHooks = {
 }
 
 // A plain string, or a url of the stage the hook reads. A url of any other stage is never.
-export type UrlInput<TUrl extends string, TStage extends string> =
+export type UrlInput<TUrl extends Nullish<string>, TStage extends string> =
   TUrl extends UrlStage<string> ? (TUrl extends UrlStage<TStage> ? TUrl : never) : TUrl
 
 // The stages a composed hook reads.
 type UrlInputStage = 'raw' | 'repaired' | 'resolved' | 'built'
 
+// Undefined joins the answer only for a url that can be missing. One signature, since a function
+// passed on as a value is checked against one of its overloads alone.
+export type AnswerFor<TUrl, TAnswer> = TAnswer | (TUrl extends string ? never : undefined)
+
+export type UrlHookCall<TAnswer> = <TUrl extends Nullish<string>>(
+  url: TUrl & UrlInput<TUrl, UrlInputStage>,
+  baseUrl?: string,
+) => AnswerFor<TUrl, TAnswer>
+
 // Each member takes the url as read and runs the steps before it, so a url of any stage but a
 // matched one can be handed in, and a second run changes nothing. A compare key is no url.
-export type ComposedUrlHooks = {
-  repairUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, UrlInputStage>,
-    baseUrl?: string,
-  ) => RepairedUrl
+export type UrlHookCalls = {
+  repairUrl: UrlHookCall<RepairedUrl>
   // Repaired, then resolved. Undefined for anything but an http(s) url.
-  resolveUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, UrlInputStage>,
-    baseUrl?: string,
+  resolveUrl: UrlHookCall<ResolvedUrl | undefined>
+  // Repaired, resolved, then matched. A url resolveUrlFn rejected is matched as repaired, and one
+  // matchUrlFn answers blank for is compared as it is. Blank only for a url that is blank itself.
+  matchUrl: UrlHookCall<MatchedUrl>
+  // Repaired, resolved, then cleaned. A url resolveUrlFn rejected is cleaned as published, and a
+  // link within the page, such as `#note`, as repaired. Any string cleanUrlFn answers with is the
+  // caller's, so the answer carries no brand. A blank answer is undefined, a url dropped from the
+  // output.
+  cleanUrl: UrlHookCall<string | undefined>
+}
+
+export type ComposedUrlHooks = UrlHookCalls & {
+  // For a url a person typed, never one read from markup, where `feed.xml` is a file and no host.
+  // Repaired, given the scheme when it names none or a feed one, then resolved.
+  resolveTypedUrl: <TUrl extends string>(
+    url: Nullish<TUrl & UrlInput<TUrl, 'raw'>>,
+    scheme?: 'http' | 'https',
   ) => ResolvedUrl | undefined
-  // Repaired, resolved, then matched. A url resolveUrlFn rejected is matched as repaired.
-  matchUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, UrlInputStage>,
-    baseUrl?: string,
-  ) => MatchedUrl
-  // Repaired, resolved, then cleaned. A url resolveUrlFn rejected is cleaned as published. Any
-  // string cleanUrlFn answers with is the caller's, so the answer carries no brand. A blank answer
-  // is undefined, a url dropped from the output.
-  cleanUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, UrlInputStage>,
-    baseUrl?: string,
-  ) => string | undefined
+  // The same calls without the repair, for a url that is a fact, such as a response url, where a
+  // repaired spelling is one the server never answered with.
+  unrepaired: UrlHookCalls
 }

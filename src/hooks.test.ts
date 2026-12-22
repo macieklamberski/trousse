@@ -11,6 +11,7 @@ import { sleep } from './timers.js'
 import type {
   BuiltUrl,
   MatchedUrl,
+  MatchUrlFn,
   RawUrl,
   RepairUrlFn,
   ResolvedUrl,
@@ -18,6 +19,11 @@ import type {
   UrlHookThrowInfo,
 } from './types/hooks.js'
 import { collapseSlashRuns } from './urls.js'
+
+type ReadMissingKeyFn = (url: string | undefined) => MatchedUrl
+type ReadKeyTwiceFn = (url: MatchedUrl) => MatchedUrl
+
+const schemeRelativeRegex = /^\/\//
 
 describe('composeUrlHooks', () => {
   const baseUrl = 'https://example.org/blog/'
@@ -341,12 +347,12 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(resolveUrl(value, baseUrl)).toBe(expected)
   })
 
-  it('should answer with the blank string matchUrlFn returns', () => {
-    const value = 'https://example.com/feed.xml'
-    const { matchUrl } = composeUrlHooks({ matchUrlFn: () => '' })
-    const expected = ''
+  it('should compare the url as it is when matchUrlFn answers with a blank string', () => {
+    const value = '/feed.xml'
+    const { matchUrl } = composeUrlHooks({ matchUrlFn: () => ' ' })
+    const expected = 'https://example.org/feed.xml'
 
-    expect<string>(matchUrl(value)).toBe(expected)
+    expect<string>(matchUrl(value, baseUrl)).toBe(expected)
   })
 
   it('should drop the url when cleanUrlFn answers with an empty string', () => {
@@ -469,6 +475,90 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
   })
 
+  it('should repair a link within the page before it is cleaned', () => {
+    const value = '&#35;note'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
+    const expected = '#note-cleaned'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop the space in front of a link within the page', () => {
+    const value = ' #note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should clean a link within the page behind a control character', () => {
+    const value = '\u0001#note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should clean a link within the page behind a space no repair trims', () => {
+    const value = ' #note'
+    const { unrepaired } = composeUrlHooks()
+    const expected = '#note'
+
+    expect<string | undefined>(unrepaired.cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should answer a string with no missing url when passed on as a function', () => {
+    const values = ['https://example.com/feed.xml']
+    const { matchUrl } = composeUrlHooks()
+    const readKeys = <TKey>(read: (url: string) => TKey): Array<TKey> => {
+      return values.map((url) => read(url))
+    }
+    const keys: Array<MatchedUrl> = readKeys(matchUrl)
+
+    expect<Array<string>>(keys).toEqual(values)
+  })
+
+  it('should refuse a composed hook as a function that never answers undefined', () => {
+    const value: string | undefined = undefined
+    // @ts-expect-error A missing url answers undefined.
+    const readKey: ReadMissingKeyFn = composeUrlHooks().matchUrl
+
+    expect(readKey(value)).toBeUndefined()
+  })
+
+  it('should refuse a composed hook as a function that reads a compare key', () => {
+    const value = 'https://example.com/feed.xml' as MatchedUrl
+    // @ts-expect-error A compare key is never matched again.
+    const readKey: ReadKeyTwiceFn = composeUrlHooks().matchUrl
+
+    expect(readKey(value)).toBe(value)
+  })
+
+  it('should clean a link within the page without resolving it', () => {
+    const value = '#note'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
+    const expected = '#note-cleaned'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should clean a link within the page when resolveUrlFn throws without a base', () => {
+    const value = '#note'
+    const { cleanUrl } = composeUrlHooks({
+      resolveUrlFn: (url, base) => new URL(url, base).href,
+    })
+
+    expect<string | undefined>(cleanUrl(value)).toBe(value)
+  })
+
+  it('should resolve a relative url that ends in a fragment', () => {
+    const value = 'post#note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = 'https://example.org/blog/post#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
   it('should drop a url from the output when repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { cleanUrl } = composeUrlHooks({ repairUrlFn: () => '' })
@@ -520,10 +610,10 @@ describe('composeUrlHooks', () => {
     expect<string>(matchUrl(value)).toBe(expected)
   })
 
-  it('should give an empty compare key when the cleanUrlFn it falls back to drops the url', () => {
+  it('should compare the url as it is when the cleanUrlFn it falls back to drops it', () => {
     const value = 'https://example.com/feed.xml'
     const { matchUrl } = composeUrlHooks({ cleanUrlFn: () => undefined })
-    const expected = ''
+    const expected = 'https://example.com/feed.xml'
 
     expect<string>(matchUrl(value)).toBe(expected)
   })
@@ -540,6 +630,494 @@ describe('composeUrlHooks', () => {
     matchUrl(value)
 
     expect(reports).toEqual(expected)
+  })
+
+  it('should compare the url as it is when matchUrlFn answers with no string', () => {
+    const value = 'https://example.com/feed.xml'
+    // biome-ignore lint/plugin/noDoubleCast: A caller without types can answer with anything.
+    const matchUrlFn = (() => undefined) as unknown as MatchUrlFn
+    const { matchUrl } = composeUrlHooks({ matchUrlFn })
+    const expected = 'https://example.com/feed.xml'
+
+    expect<string>(matchUrl(value)).toBe(expected)
+  })
+
+  it('should drop the url when resolveUrlFn answers with no string', () => {
+    const value = 'https://example.com/feed.xml'
+    // biome-ignore lint/plugin/noDoubleCast: A caller without types can answer with anything.
+    const resolveUrlFn = (() => 5) as unknown as ResolveUrlFn
+    const { resolveUrl } = composeUrlHooks({ resolveUrlFn })
+
+    expect(resolveUrl(value)).toBeUndefined()
+  })
+
+  it('should drop the url when repairUrlFn answers with no string', () => {
+    const value = 'https://example.com/feed.xml'
+    // biome-ignore lint/plugin/noDoubleCast: A caller without types can answer with anything.
+    const repairUrlFn = (() => undefined) as unknown as RepairUrlFn
+    const { resolveUrl } = composeUrlHooks({ repairUrlFn })
+
+    expect(resolveUrl(value)).toBeUndefined()
+  })
+
+  describe('a missing url', () => {
+    it('should answer repairUrl with undefined', () => {
+      const value = undefined
+      const { repairUrl } = composeUrlHooks()
+
+      expect(repairUrl(value, baseUrl)).toBeUndefined()
+    })
+
+    it('should answer resolveUrl with undefined', () => {
+      const value = undefined
+      const { resolveUrl } = composeUrlHooks()
+
+      expect(resolveUrl(value, baseUrl)).toBeUndefined()
+    })
+
+    it('should answer matchUrl with undefined', () => {
+      const value = undefined
+      const { matchUrl } = composeUrlHooks()
+
+      expect(matchUrl(value, baseUrl)).toBeUndefined()
+    })
+
+    it('should answer cleanUrl with undefined', () => {
+      const value = undefined
+      const { cleanUrl } = composeUrlHooks()
+
+      expect(cleanUrl(value, baseUrl)).toBeUndefined()
+    })
+
+    it('should answer undefined for null', () => {
+      const value = null
+      const { matchUrl } = composeUrlHooks()
+
+      expect(matchUrl(value, baseUrl)).toBeUndefined()
+    })
+
+    it('should call no hook', () => {
+      const value: string | undefined = undefined
+      const { cleanUrl } = composeUrlHooks({ repairUrlFn: throwingHook })
+
+      expect(cleanUrl(value)).toBeUndefined()
+    })
+  })
+
+  describe('resolveTypedUrl', () => {
+    const { resolveTypedUrl } = composeUrlHooks()
+
+    it('should add https to a bare host', () => {
+      const value = 'example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add the given scheme to a bare host', () => {
+      const value = 'example.com/feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the scheme a url names over the given one', () => {
+      const value = 'https://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should repair a broken scheme before adding one', () => {
+      const value = 'http//example.com/feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a feed scheme as https', () => {
+      const value = 'feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a feed scheme as the given scheme', () => {
+      const value = 'feed://example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a scheme-relative url as the given scheme', () => {
+      const value = '//example.com/feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the scheme repairUrlFn picks for a scheme-relative url', () => {
+      const value = '//example.com/feed'
+      const expected = 'http://example.com/feed'
+      const hooks = composeUrlHooks({
+        repairUrlFn: (url) => url.replace(schemeRelativeRegex, 'http://'),
+      })
+
+      expect<string | undefined>(hooks.resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add https to a host whose query holds a url', () => {
+      const value = 'www.example.com?url=https://example.org/post'
+      const expected = 'https://www.example.com?url=https://example.org/post'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add https to a host behind a stray dot', () => {
+      const value = '.www.example.com/episode.mp3'
+      const expected = 'https://www.example.com/episode.mp3'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a mail address', () => {
+      const value = 'editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should keep the user a url with a scheme names', () => {
+      const value = 'https://user:password@example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
+    it('should drop a path relative to the parent directory', () => {
+      const value = '../example.com/feed'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    const hiddenSchemeUrls = [
+      '&#32;feed://example.com/rss',
+      '\u0085feed://example.com/rss',
+      '.feed://example.com/rss',
+      '&#47;&#47;example.com/rss',
+    ]
+
+    it.each(hiddenSchemeUrls)('should read %s as the given scheme', (value) => {
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the port of a scheme-relative url read as http', () => {
+      const value = '//example.com:443/feed'
+      const expected = 'http://example.com:443/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should drop a url of another scheme behind an encoded space', () => {
+      const value = '%20mailto:editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should read a feed scheme behind an encoded space', () => {
+      const value = '%20feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a feed scheme behind a dot and a space', () => {
+      const value = '. feed://example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a feed scheme behind a dot and an encoded space', () => {
+      const value = '.%20feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add the given scheme to a scheme-relative url behind a dot and a space', () => {
+      const value = '. //example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a feed scheme with no slashes', () => {
+      const value = 'feed:example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a podcast scheme with no slashes', () => {
+      const value = 'pcast:example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should give a feed scheme with no slashes the given scheme', () => {
+      const value = 'feed:example.com/rss'
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the port behind a feed scheme with no slashes', () => {
+      const value = 'feed:example.com:8080/rss'
+      const expected = 'https://example.com:8080/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should unwrap an escaped url behind a feed scheme', () => {
+      const value = 'feed:https%3A%2F%2Fexample.com%2Frss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a url of another scheme behind a feed scheme', () => {
+      const value = 'feed:mailto:editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should leave a reference behind the host to the repair of the caller', () => {
+      const value = 'https://example.com/?a=1&amp;b=2'
+      const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
+    it('should drop a zero-width space in front of a url', () => {
+      const value = '\u200bhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop an encoded zero-width space in front of a url', () => {
+      const value = '%E2%80%8Bhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a control character in front of a url', () => {
+      const value = '\u0000feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a word joiner in front of a bare host', () => {
+      const value = '\u2060example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop the direction marks around a url', () => {
+      const value = '\u202Ahttps://example.com/feed\u202C'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a direction isolate in front of a bare host', () => {
+      const value = '\u2066example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop an encoded direction mark in front of a url', () => {
+      const value = '%E2%80%AAhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a soft hyphen in front of a url', () => {
+      const value = '\u00ADhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a zero-width space behind a url', () => {
+      const value = 'https://example.com/feed\u200b'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    const invisibleTails = ['&#8203;', '&#x200B;', '&amp;#8203;', '&nbsp;', '&#8203;\u200b&nbsp;']
+
+    it.each(invisibleTails)(
+      'should drop a reference to an invisible character behind a url: %s',
+      (tail) => {
+        const value = `https://example.com/feed${tail}`
+        const expected = 'https://example.com/feed'
+
+        expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+      },
+    )
+
+    const visibleTails = ['&amp;', '&copy;', '%C3%A9', '%2F', '%09', '%3D%0A', '%E2%80%8C']
+
+    it.each(visibleTails)(
+      'should leave a tail that can be data to the repair of the caller: %s',
+      (tail) => {
+        const value = `https://example.com/?page=1${tail}`
+        const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
+
+        expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+      },
+    )
+
+    it('should drop an invisible character at the end of a url escaped whole', () => {
+      const value = 'https%3A%2F%2Fexample.com%2Ffeed%E2%80%8B'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should keep a percent escape at the end of a url escaped whole', () => {
+      const value = 'https%3A%2F%2Fexample.com%2F%3Fdelimiter%3D%2509'
+      const expected = 'https://example.com/?delimiter=%09'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a long run of escaped zero-width spaces behind a url', () => {
+      const value = `https://example.com/feed${'&#8203;'.repeat(100_000)}`
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should read a url with a long run of escaped zero-width spaces inside', () => {
+      const value = `https://example.com/${'%E2%80%8B'.repeat(100_000)}x`
+
+      expect(resolveTypedUrl(value)).toBeDefined()
+    })
+
+    it('should add the given scheme to a scheme-relative url with a reference in its host', () => {
+      const value = '//www&#46;example.com/feed'
+      const expected = 'http://www.example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a reference to a slash behind a scheme-relative host', () => {
+      const value = '//example.com&#47;feed'
+      const expected = 'http://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should read a url with a long run of zero-width spaces inside', () => {
+      const value = `https://example.com/${'\u200b'.repeat(200_000)}x`
+
+      expect(resolveTypedUrl(value)).toBeDefined()
+    })
+
+    it('should add https to a host behind an encoded space', () => {
+      const value = '%20www.example.com/episode.mp3'
+      const expected = 'https://www.example.com/episode.mp3'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should ignore the blank characters around a url', () => {
+      const value = ' feed://example.com/rss\n'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a url of another scheme', () => {
+      const value = 'mailto:editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should drop a path', () => {
+      const value = '/feed.xml'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should drop a blank url', () => {
+      const value = ' '
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should drop a missing url', () => {
+      const value = undefined
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should drop a url repairUrlFn answers blank for', () => {
+      const value = 'example.com/feed'
+      const hooks = composeUrlHooks({ repairUrlFn: () => '' })
+
+      expect(hooks.resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should drop a url resolveUrlFn refuses', () => {
+      const value = 'example.com/feed'
+      const hooks = composeUrlHooks({ resolveUrlFn: () => undefined })
+
+      expect(hooks.resolveTypedUrl(value)).toBeUndefined()
+    })
+  })
+
+  describe('unrepaired', () => {
+    it('should resolve a url without repairing it', () => {
+      const value = '/feed.xml?a=1&amp;b=2'
+      const { unrepaired } = composeUrlHooks()
+      const expected = 'https://example.org/feed.xml?a=1&amp;b=2'
+
+      expect<string | undefined>(unrepaired.resolveUrl(value, baseUrl)).toBe(expected)
+    })
+
+    it('should match a url without repairing it', () => {
+      const value = 'https://example.com//feed.xml?a=1&amp;b=2'
+      const { unrepaired } = composeUrlHooks({ matchUrlFn: collapseSlashRuns })
+      const expected = 'https://example.com/feed.xml?a=1&amp;b=2'
+
+      expect<string>(unrepaired.matchUrl(value)).toBe(expected)
+    })
+
+    it('should drop a url resolveUrlFn refuses', () => {
+      const value = 'https://example.com/feed.xml'
+      const { unrepaired } = composeUrlHooks({ resolveUrlFn: () => undefined })
+
+      expect(unrepaired.resolveUrl(value)).toBeUndefined()
+    })
+
+    it('should not call the repairUrlFn of the caller', () => {
+      const value = 'https://example.com/feed.xml'
+      const { unrepaired } = composeUrlHooks({ repairUrlFn: throwingHook })
+      const expected = 'https://example.com/feed.xml'
+
+      expect<string | undefined>(unrepaired.cleanUrl(value)).toBe(expected)
+    })
   })
 
   it('should report a throwing repairUrlFn every time a hook runs it', () => {
@@ -713,6 +1291,14 @@ describe('parseMatchedUrl', () => {
 })
 
 describe('toRawUrl', () => {
+  it('should answer a list that can miss a url with one that can', () => {
+    const values: Array<string | undefined> = ['https://example.com/feed.xml', undefined]
+    // @ts-expect-error A missing string answers with no raw url.
+    const urls: Array<RawUrl> = values.map(toRawUrl)
+
+    expect<Array<string | undefined>>(urls).toEqual(values)
+  })
+
   it('should mark a string as a raw url', () => {
     const value = 'https://example.com/feed.xml'
     const raw: RawUrl = toRawUrl(value)
@@ -809,6 +1395,14 @@ describe('toRawUrl', () => {
 })
 
 describe('toBuiltUrl', () => {
+  it('should answer a list that can miss a url with one that can', () => {
+    const values: Array<string | undefined> = ['https://example.com/feed.xml', undefined]
+    // @ts-expect-error A missing string answers with no built url.
+    const urls: Array<BuiltUrl> = values.map(toBuiltUrl)
+
+    expect<Array<string | undefined>>(urls).toEqual(values)
+  })
+
   it('should mark a string as a built url', () => {
     const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
     const built: BuiltUrl = toBuiltUrl(value)

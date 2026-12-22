@@ -1,4 +1,3 @@
-import { decodeHTMLStrict } from 'entities'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -14,6 +13,8 @@ import type {
   RegistrableDomainOptions,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
+import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'
+import { feedSchemes } from './utils/schemes.js'
 
 const httpSchemes = ['http:', 'https:']
 
@@ -814,6 +815,8 @@ const portRegex = /^\d+(?:[/?#]|$)/
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
+// Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
+const hostEndRegex = /[/?#]/
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1092,8 +1095,6 @@ export const fixMalformedQuery = (url: string): string => {
   return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
 }
 
-const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)(?:0*38|[xX]0*26);|&(?:amp;)+/g
-
 // A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
 // reads as `amp;{name}`. Some publishers write `&#038;`, `&#38;` or `&#x26;` for `&`, and one
 // escaped twice leaves it raw, where a url parser reads its `#` as the start of the fragment and
@@ -1165,23 +1166,6 @@ export const trimUrlValues = (url: string): string => {
   return `${authority}${path}${query}${trimmedFragment}`
 }
 
-// Feed pseudo-schemes, replaced as in `feed://host` or unwrapped as in `feed:https://host`.
-// `feed:` is provisional in the IANA registry, the others are unregistered.
-// See: https://www.iana.org/assignments/uri-schemes/prov/feed.
-const feedSchemes = [
-  'feed:',
-  'rss:',
-  'podcast:',
-  'podcasts:',
-  'pcast:',
-  'itpc:',
-  'itms:',
-  'itms-pcast:',
-  'itms-pcasts:',
-  'itms-podcast:',
-  'itms-podcasts:',
-]
-
 export const resolveFeedScheme = (url: string, scheme: 'http' | 'https' = 'https'): string => {
   // Feed schemes start with f, r, p, or i, so anything else returns before lowercasing the whole
   // URL. `| 32` lowercases an ASCII letter.
@@ -1239,7 +1223,8 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   if (colonIndex > 0) {
     const beforeColon = url.slice(0, colonIndex)
     const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
-    const hasScheme = !isHostWithPort && !beforeColon.includes('/') && !localhostRegex.test(url)
+    const hasScheme =
+      !isHostWithPort && !hostEndRegex.test(beforeColon) && !localhostRegex.test(url)
 
     if (hasScheme) {
       return url
@@ -1269,11 +1254,8 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     return url
   }
 
-  // Dot must be in the hostname (before first slash), not in the path.
-  const slashIndex = url.indexOf('/')
-  const dotIndex = url.indexOf('.')
-
-  const hasDotInHost = dotIndex !== -1 && (slashIndex === -1 || dotIndex < slashIndex)
+  // Dot must be in the hostname, not in the path, the query or the fragment.
+  const hasDotInHost = url.split(hostEndRegex, 1)[0].includes('.')
 
   // Exception: localhost is valid without a dot.
   if (!hasDotInHost && !localhostRegex.test(url)) {
@@ -1325,25 +1307,20 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
-// No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
-const decodeReferences = (url: string): string => {
-  let decodedUrl = url
-
-  for (let pass = 0; pass < 10 && decodedUrl.includes('&'); pass++) {
-    const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
-
-    if (nextUrl === decodedUrl) {
-      break
-    }
-
-    decodedUrl = nextUrl
-  }
-
-  return stripBlankEdges(decodedUrl)
-}
+// A url escaped whole, as in `https%3A%2F%2Fexample.com%2Fa`, would join the base as a path. A raw
+// `/`, `?`, `#` or `&` was never escaped, so the escapes behind it belong to the url.
+const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#&]*/i
+const controlCharRegex = /\p{Cc}/gu
+// With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
+const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 
 // The url parser reads a backslash as a slash.
 const ownHostRegex = /^[\\/]{2}/
+
+// A control character stays escaped, since neither markup nor a database text column takes a NUL.
+const decodeEscapedUrl = (url: string): string => {
+  return decodePercent(url).replace(controlCharRegex, encodeURIComponent)
+}
 
 const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
@@ -1360,6 +1337,9 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
       .replace(escapedPunctuationRegex, '$1')
     repairedUrl = decodeReferences(repairedUrl)
   }
+
+  repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
+  repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
 

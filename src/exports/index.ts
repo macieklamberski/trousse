@@ -81,6 +81,7 @@ export { callQuietly, ignoreSettlement } from '../promises.js'
 export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type {
+  AnswerFor,
   BuiltUrl,
   CleanUrlFn,
   ComposedUrlHooks,
@@ -91,10 +92,13 @@ export type {
   RepairUrlFn,
   ResolvedUrl,
   ResolveUrlFn,
+  UrlHookCall,
+  UrlHookCalls,
   UrlHookName,
   UrlHooks,
   UrlHookThrowFn,
   UrlHookThrowInfo,
+  UrlInput,
 } from '../types/hooks.js'
 export type {
   AnyOf,
