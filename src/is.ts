@@ -60,7 +60,14 @@ export const isObject = (value: unknown): value is object => {
 // Narrow to a plain object created via an object literal or the Object constructor. Rejects
 // class instances, built-ins like Date or Map, and prototype-less objects (Object.create(null)).
 export const isPlainObject = (value: unknown): value is Record<string, unknown> => {
+  // biome-ignore lint/plugin/useIsPlainObject: This is isPlainObject.
   return isObject(value) && Object.getPrototypeOf(value) === Object.prototype
+}
+
+// A promise from any realm or library: an object with a callable `then`, which instanceof Promise
+// misses for a promise from another realm, such as a jsdom window.
+export const isThenable = (value: unknown): value is PromiseLike<unknown> => {
+  return isObject(value) && 'then' in value && isFunction(value.then)
 }
 
 const whitespaceOnlyRegex = new RegExp(`^${blankCharacterClass}*$`, 'u')

@@ -11,6 +11,7 @@ import {
   isPlainObject,
   isPresent,
   isString,
+  isThenable,
   isValidDate,
 } from './is.js'
 
@@ -379,6 +380,38 @@ describe('isPlainObject', () => {
     // biome-ignore lint/complexity/useRegexLiterals: It's for testing purposes.
     expect(isPlainObject(new RegExp('.'))).toBe(false)
     expect(isPlainObject(new ArrayBuffer(10))).toBe(false)
+  })
+})
+
+describe('isThenable', () => {
+  it('should return true for a promise', () => {
+    const value = Promise.resolve('https://example.com/feed.xml')
+
+    expect(isThenable(value)).toBe(true)
+  })
+
+  it('should return true for an object with a then method', () => {
+    // biome-ignore lint/suspicious/noThenProperty: A non-native promise is the input under test.
+    const value = { then: () => {} }
+
+    expect(isThenable(value)).toBe(true)
+  })
+
+  it('should return false for an object whose then is not a function', () => {
+    // biome-ignore lint/suspicious/noThenProperty: An object with a non-callable then is the input under test.
+    const value = { then: 'https://example.com/feed.xml' }
+
+    expect(isThenable(value)).toBe(false)
+  })
+
+  it('should return false for an object without then', () => {
+    const value = { url: 'https://example.com/feed.xml' }
+
+    expect(isThenable(value)).toBe(false)
+  })
+
+  it('should return false for null', () => {
+    expect(isThenable(null)).toBe(false)
   })
 })
 

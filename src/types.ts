@@ -66,18 +66,6 @@ export type RegistrableDomainOptions = {
 // stripWww shortened arrives without its `www.`.
 export type QueryParamPredicate = (name: string, value: string | undefined, url: URL) => boolean
 
-// Repairs a raw url string before any parse, as `repairUrl` does.
-export type RepairUrlFn = (url: string, baseUrl?: string) => string
-
-// Joins a repaired url to the base, answering undefined for anything but an http(s) url.
-export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
-
-// Turns a resolved url into the form only compared, never written out.
-export type MatchUrlFn = (url: string) => string
-
-// Turns a resolved url into the form written to the output.
-export type CleanUrlFn = (url: string) => string
-
 // See: https://www.rfc-editor.org/rfc/rfc3986.
 // See: https://www.rfc-editor.org/rfc/rfc9110.
 // See: https://www.rfc-editor.org/rfc/rfc3987.

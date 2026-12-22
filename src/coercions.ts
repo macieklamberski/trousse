@@ -49,12 +49,25 @@ export const coerceBoolean = (value: unknown): boolean | undefined => {
 // See: https://tc39.es/ecma262/#sec-date-time-string-format.
 const nonYearDigitsRegex = /^\s*(\d{1,3}|\d{5,})\s*$/
 
+// A timezone offset with no date beside it parses as a year: `+0200` reads as the year 200, also
+// inside `', NaN  NaN NaN:NaN:NaN +0200'`, a date printed from empty fields.
+const trailingOffsetRegex = /[+-]\d{2}:?\d{2}\s*$/
+const digitRegex = /\d/
+
 export const coerceDate = (value: unknown): Date | undefined => {
   if (isValidDate(value)) {
     return value
   }
 
   if (isString(value) && nonYearDigitsRegex.test(value)) {
+    return
+  }
+
+  if (
+    isString(value) &&
+    trailingOffsetRegex.test(value) &&
+    !digitRegex.test(value.replace(trailingOffsetRegex, ''))
+  ) {
     return
   }
 
@@ -70,7 +83,12 @@ export const coerceSingular = <T>(value: T | Array<T>): T | undefined => {
   return Array.isArray(value) ? value[0] : value
 }
 
-export const coerceArray = <T>(value: Nullish<T | Array<T>>): Array<T> => {
+type CoerceArray = {
+  <T>(value: Nullish<T | Array<T>>): Array<T>
+  <T>(value: Nullish<T | ReadonlyArray<T>>): ReadonlyArray<T>
+}
+
+export const coerceArray: CoerceArray = <T>(value: Nullish<T | Array<T>>): Array<T> => {
   if (isNullish(value)) {
     return []
   }

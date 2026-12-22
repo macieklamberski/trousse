@@ -25,6 +25,14 @@ export {
   webVideoExtensions,
 } from '../files.js'
 export {
+  composeUrlHooks,
+  parseBuiltUrl,
+  parseMatchedUrl,
+  parseResolvedUrl,
+  toBuiltUrl,
+  toRawUrl,
+} from '../hooks.js'
+export {
   isBoolean,
   isFiniteNumber,
   isFunction,
@@ -36,9 +44,11 @@ export {
   isPlainObject,
   isPresent,
   isString,
+  isThenable,
   isValidDate,
 } from '../is.js'
 export { isJsonLike, isParseableJson, parseJson } from '../json.js'
+export { isRelation } from '../links.js'
 export {
   escapeHtml,
   isLocale,
@@ -57,6 +67,7 @@ export {
   isAnyOf,
   isLooseMatch,
   startsWithAnyOf,
+  toPatternList,
 } from '../matching.js'
 export {
   createAcceptHeader,
@@ -66,16 +77,31 @@ export {
   htmlMimeTypes,
 } from '../mimes.js'
 export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
-export { trimString } from '../strings.js'
+export { callQuietly, ignoreSettlement } from '../promises.js'
+export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type {
-  AnyOf,
+  BuiltUrl,
   CleanUrlFn,
+  ComposedUrlHooks,
+  MatchedUrl,
+  MatchUrlFn,
+  RawUrl,
+  RepairedUrl,
+  RepairUrlFn,
+  ResolvedUrl,
+  ResolveUrlFn,
+  UrlHookName,
+  UrlHooks,
+  UrlHookThrowFn,
+  UrlHookThrowInfo,
+} from '../types/hooks.js'
+export type {
+  AnyOf,
   DeepOmit,
   HostPattern,
   IsPlainObject,
   LocaleOptions,
-  MatchUrlFn,
   MaybePromise,
   NormalizeOptions,
   Nullish,
@@ -85,8 +111,6 @@ export type {
   Pattern,
   QueryParamPredicate,
   RegistrableDomainOptions,
-  RepairUrlFn,
-  ResolveUrlFn,
   TrimOptions,
   TrimPredicate,
   WeightedMimeType,
@@ -112,17 +136,21 @@ export {
   fixMalformedHost,
   fixMalformedQuery,
   fixMalformedScheme,
+  foldUri,
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,
+  getHostname,
   getOrigin,
   getPathSegments,
+  getQueryPairs,
   getQueryParam,
   getQueryParams,
   getQueryParamValues,
   getRegistrableDomain,
   getSequenceLength,
   getSubdomain,
+  getWwwPair,
   hasFragmentParam,
   hasQueryParam,
   isBrandDomainOf,
@@ -137,7 +165,9 @@ export {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseHttpUrl,
   parseUrl,
+  placeholderBaseUrl,
   repairUrl,
   resolveFeedScheme,
   resolveUrl,

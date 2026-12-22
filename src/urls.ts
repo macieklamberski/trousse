@@ -1,8 +1,9 @@
 import { decodeHTMLStrict } from 'entities'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
-import { includesAnyOf, isAnyOf } from './matching.js'
+import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
 import { setKey } from './objects.js'
+import type { RepairUrlFn, ResolveUrlFn } from './types/hooks.js'
 import type {
   HostPattern,
   NormalizeOptions,
@@ -11,15 +12,14 @@ import type {
   ParamSource,
   Pattern,
   RegistrableDomainOptions,
-  RepairUrlFn,
-  ResolveUrlFn,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
-import { toPatternList } from './utils/patterns.js'
 
 const httpSchemes = ['http:', 'https:']
 
-const placeholderBaseUrl = 'https://placeholder.invalid'
+// A base for parsing a relative url: `.invalid` never resolves, so no host list can match it.
+// See: https://www.rfc-editor.org/rfc/rfc6761#section-6.4.
+export const placeholderBaseUrl = 'https://placeholder.invalid'
 
 export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL | undefined => {
   if (isNullish(value)) {
@@ -64,7 +64,7 @@ export const getOrigin = (value: Nullish<string | URL>): string | undefined => {
 
 // A fully qualified `example.com.` ends in a dot that no domain pattern carries.
 // See: https://www.rfc-editor.org/rfc/rfc1034#section-3.1.
-const getHostname = (url: string | URL): string | undefined => {
+export const getHostname = (url: string | URL): string | undefined => {
   const hostname = parseUrl(url)?.hostname
 
   if (!hostname) {
@@ -211,6 +211,19 @@ export const isHttpUrl = (url: string | URL): boolean => {
   return httpSchemes.includes(scheme)
 }
 
+export const parseHttpUrl = (
+  value: Nullish<string | URL>,
+  base?: string | URL,
+): URL | undefined => {
+  const url = parseUrl(value, base)
+
+  if (!url || !httpSchemes.includes(url.protocol)) {
+    return
+  }
+
+  return url
+}
+
 export const isHostOrSubdomainOf = (
   url: string | URL,
   domains: Pattern | ReadonlyArray<Pattern>,
@@ -262,9 +275,12 @@ const javascriptSchemeRegex = /^javascript:/i
 
 const deadHrefs = ['', '#']
 
-// An empty, bare # or javascript: href looks clickable and goes nowhere.
+// An empty, bare # or javascript: href looks clickable and goes nowhere. Both tests read the href
+// as a browser does, so `\x01#` is a bare # and a lone NBSP is a relative path.
 export const isDeadHref = (href: string): boolean => {
-  return deadHrefs.includes(href.trim()) || javascriptSchemeRegex.test(stripUrlIgnorableChars(href))
+  const read = stripUrlIgnorableChars(href)
+
+  return deadHrefs.includes(read) || javascriptSchemeRegex.test(read)
 }
 
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
@@ -485,17 +501,24 @@ export const decodeFormPart = (part: string): string => {
   return decodePercent(part.replaceAll('+', ' '))
 }
 
+// URLSearchParams drops a `?` opening its text, so `page??utm_source=x` reads `utm_source` once
+// the url's own `?` is gone, and `#?a=1` reads `a` once the `#` is.
+const dropOpeningQuestionMark = (text: string): string => {
+  return text.startsWith('?') ? text.slice(1) : text
+}
+
 const readPairs = (
   text: string | undefined,
   prefix: string,
   options?: ParamOptions,
-): ParamPairs | undefined => {
+): Array<[string, string]> | undefined => {
   if (text === undefined) {
     return
   }
 
   const pairs: Array<[string, string]> = []
-  const body = text.startsWith(prefix) ? text.slice(1) : text
+  const unprefixed = text.startsWith(prefix) ? text.slice(1) : text
+  const body = dropOpeningQuestionMark(unprefixed)
 
   for (const pair of body.split('&')) {
     if (!pair) {
@@ -538,6 +561,11 @@ const readQuerySource = (
   return source
 }
 
+// Every pair of a url's query or a query string, its name and value decoded as a form, in order.
+export const getQueryPairs = (source: string | URL): Array<[string, string]> => {
+  return readPairs(source instanceof URL ? source.search : source, '?') ?? []
+}
+
 const readFragmentSource = (
   source: ParamSource | undefined,
   options?: ParamOptions,
@@ -546,13 +574,12 @@ const readFragmentSource = (
     return readPairs(source instanceof URL ? source.hash : source?.toString(), '#', options)
   }
 
-  // A `?` opening the fragment is dropped, as URLSearchParams drops one opening its text.
   if (source instanceof URL) {
-    return readPairs(source.hash.slice(1), '?', options)
+    return readPairs(source.hash, '#', options)
   }
 
   if (isString(source)) {
-    return readPairs(source.startsWith('#') ? source.slice(1) : source, '?', options)
+    return readPairs(source, '#', options)
   }
 
   return source
@@ -750,8 +777,10 @@ export const filterQuery = (url: URL, isKept: (name: string) => boolean): string
   const pairs = url.search
     .slice(1)
     .split('&')
-    .filter((pair) => {
-      const [name] = [...new URLSearchParams(pair).keys()]
+    .filter((pair, index) => {
+      const named = index === 0 ? dropOpeningQuestionMark(pair) : pair
+      const separator = named.indexOf('=')
+      const name = decodeFormPart(separator === -1 ? named : named.slice(0, separator))
 
       return !!name && isKept(name)
     })
@@ -804,6 +833,13 @@ const httpsLetter = 's'
 const relativeLeadChars = ['/', '.', '?', '#']
 const localhostRegex = /^localhost(?:[:/?#]|$)/i
 const portRegex = /^\d+(?:[/?#]|$)/
+
+// A bare host opening with an encoded space, as in `%20www.example.com/ep.mp3`.
+const leadingEncodedBlankRegex = /^(?:%20|%c2%a0)+(?=[a-z\d-]+(?:\.[a-z\d-]+)+(?:[:/?#]|$))/i
+
+// A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
+// without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
+const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
@@ -898,7 +934,13 @@ const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
-const trailingHostJunkChars = [')', ',', "'", '&']
+const trailingHostJunkChars = [
+  ')',
+  ',',
+  "'",
+  '&',
+  ':', // An empty port, which the URL parser drops
+]
 
 // Repairs a host whose junk has one reading. Only the host between `//` and the first `/`, `?`, `#`
 // or `\` is read, so the path, the query, the fragment and a url carried in them stay as written.
@@ -1306,25 +1348,39 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
+// No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
+const decodeReferences = (url: string): string => {
+  let decodedUrl = url
+
+  for (let pass = 0; pass < 10 && decodedUrl.includes('&'); pass++) {
+    const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
+
+    if (nextUrl === decodedUrl) {
+      break
+    }
+
+    decodedUrl = nextUrl
+  }
+
+  return stripBlankEdges(decodedUrl)
+}
+
 // Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. It decodes HTML character references, so a second pass can
-// change the url: run it once, on the value as the markup holds it.
+// repaired url is safe to write out. It checks no scheme: resolving the url drops `javascript:`.
 export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
   let repairedUrl = stripBlankEdges(url)
 
-  // Strict decoding only expands entities with a trailing semicolon, so a query parameter whose
-  // name matches an entity, as in `?id=1&copy=2`, is not turned into `?id=1©=2`.
-  if (repairedUrl.includes('&')) {
-    repairedUrl = fixEscapedAmpersands(decodeHTMLStrict(repairedUrl))
-  }
+  repairedUrl = decodeReferences(repairedUrl)
 
+  // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {
     repairedUrl = repairedUrl
       .replace(escapedCodeUnitRegex, (_, code) => String.fromCharCode(Number.parseInt(code, 16)))
       .replace(escapedPunctuationRegex, '$1')
+    repairedUrl = decodeReferences(repairedUrl)
   }
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
@@ -1356,6 +1412,8 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
   const resolved = baseUrl ? parseUrl(repairedUrl, baseUrl) : undefined
 
   if (!baseUrl || (resolved && !isHttpUrl(resolved))) {
+    repairedUrl = repairedUrl.replace(leadingEncodedBlankRegex, '').replace(wwwEmptyPortRegex, '$1')
+
     return addMissingScheme(repairedUrl)
   }
 
@@ -1661,10 +1719,40 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   return result
 }
 
+const emptyFragmentRegex = /#$/
+
+// Folds an identifier URI, such as an XML namespace or a link relation IRI, into one key for every
+// spelling that names it: with or without the scheme, a leading `www.`, a trailing slash or an empty
+// trailing `#`, in any case, with a broken scheme repaired. A URI that is not http, such as a urn,
+// is only lowercased and loses an empty `#`.
+export const foldUri = (uri: string): string => {
+  const repaired = repairUrl(uri).toLowerCase()
+  const normalized = normalizeUrl(repaired, {
+    stripScheme: true,
+    stripWww: true,
+    stripTrailingSlash: true,
+  })
+
+  return normalized.replace(emptyFragmentRegex, '')
+}
+
 // Strips every leading `www` label. A host whose only other label is the top-level domain, like
 // `www.com`, keeps its last `www`.
 export const stripWww = (hostname: string): string => {
   return hostname.replace(wwwPrefixRegex, '')
+}
+
+// A host and its `www.` form, bare first and in lowercase, so either spelling of a configured host
+// matches. A host with no `www.` form comes back alone: `www.com`, which stripWww keeps, an IP
+// address and a single label such as `localhost`.
+export const getWwwPair = (hostname: string): Array<string> => {
+  const bare = stripWww(hostname.toLowerCase())
+
+  if (bare.startsWith('www.') || !bare.includes('.') || isIpAddress(bare)) {
+    return [bare]
+  }
+
+  return [bare, `www.${bare}`]
 }
 
 // Expects a URL.hostname: it checks the shape only, so `999.1.1.1`, which the URL parser rejects,
@@ -1706,7 +1794,12 @@ export const createUrlVariants = (url: string): Array<string> => {
   const hostname = stripWww(parsed.hostname)
   const hostnames = [hostname]
 
-  if (hostname.includes('.') && !isIpAddress(hostname)) {
+  const isRegisteredName = getRegistrableDomain(parsed) === hostname
+  const hasWww = isHostOf(parsed, wwwPrefixRegex)
+
+  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one,
+  // since a platform's wildcard certificate does not cover `www.blog.tumblr.com`.
+  if ((isRegisteredName || hasWww) && hostname.includes('.') && !isIpAddress(hostname)) {
     hostnames.push(`www.${hostname}`)
   }
 

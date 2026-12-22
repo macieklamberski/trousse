@@ -21,17 +21,21 @@ import {
   fixMalformedHost,
   fixMalformedQuery,
   fixMalformedScheme,
+  foldUri,
   getFragmentParam,
   getFragmentParams,
   getFragmentParamValues,
+  getHostname,
   getOrigin,
   getPathSegments,
+  getQueryPairs,
   getQueryParam,
   getQueryParams,
   getQueryParamValues,
   getRegistrableDomain,
   getSequenceLength,
   getSubdomain,
+  getWwwPair,
   hasFragmentParam,
   hasQueryParam,
   isBrandDomainOf,
@@ -46,6 +50,7 @@ import {
   isUtf8Binary,
   matchesHostPattern,
   normalizeUrl,
+  parseHttpUrl,
   parseUrl,
   repairUrl,
   resolveFeedScheme,
@@ -687,12 +692,19 @@ const deadHrefs = [
   ' ',
   '#',
   ' # ',
+  '\x01#',
   'javascript:void(0)',
   'JavaScript:void(0)',
   '\x01javascript:void(0)',
   'java\tscript:void(0)',
 ]
-const liveHrefs = ['#top', 'https://example.com/', '/feed', 'java script:void(0)']
+const liveHrefs = [
+  '#top',
+  'https://example.com/',
+  '/feed',
+  'java script:void(0)',
+  '\u00a0', // A browser keeps an NBSP, so it is a relative path
+]
 
 describe('isDeadHref', () => {
   it.each(deadHrefs)('should return true for %p', (value) => {
@@ -1233,6 +1245,12 @@ describe('encodePathSegment', () => {
 })
 
 describe('getQueryParam', () => {
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/page??utm_source=feed')
+
+    expect(getQueryParam(value, 'utm_source')).toBe('feed')
+  })
+
   it('should read a parameter by its name', () => {
     const value = new URLSearchParams('v=dQw4w9WgXcQ')
 
@@ -1588,6 +1606,12 @@ describe('getQueryParams', () => {
 })
 
 describe('getFragmentParam', () => {
+  it('should read past a question mark opening the fragment without decoding values', () => {
+    const value = new URL('https://example.com/watch#?t=30')
+
+    expect(getFragmentParam(value, 't', { decodeValues: false })).toBe('30')
+  })
+
   it('should read the fragment of a url', () => {
     const value = new URL('https://example.com/watch?t=10#t=30')
 
@@ -2496,6 +2520,20 @@ describe('fixMalformedScheme', () => {
 })
 
 describe('fixMalformedHost', () => {
+  it('should drop an empty port', () => {
+    const value = 'https://www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep a port', () => {
+    const value = 'https://www.example.com:8080/ep.mp3'
+    const expected = 'https://www.example.com:8080/ep.mp3'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
   it('should drop a closing paren after the host', () => {
     const value = 'https://www.example.org)/'
     const expected = 'https://www.example.org/'
@@ -3908,6 +3946,49 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  it('should drop an encoded space opening a bare host', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a relative path with a base', () => {
+    const value = '%20www.example.com/ep.mp3'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = '%20www.example.com/ep.mp3'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep an encoded space opening a path', () => {
+    const value = '%20/ep.mp3'
+    const expected = '%20/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop the empty port of a bare www host', () => {
+    const value = 'www.example.com:/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a dotted scheme with a path', () => {
+    const value = 'com.example.app:/callback'
+    const expected = 'com.example.app:/callback'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a working url with a www host', () => {
+    const value = 'https://www.example.com/ep.mp3'
+    const expected = 'https://www.example.com/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   const blankEdgeCases = [
     [' htp://example.com/feed ', 'http://example.com/feed'],
     [' feed://example.com/feed ', 'https://example.com/feed'],
@@ -4081,6 +4162,46 @@ describe('repairUrl', () => {
       const value = 'https://example.com/feed?a=1&sect=2&times=3'
 
       expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should decode an entity escaped twice', () => {
+      const value = 'https://example.com/wiki/Don&amp;apos;t_Be_Late'
+      const expected = "https://example.com/wiki/Don't_Be_Late"
+
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    const fixedPointCases = [
+      ['https://example.com/s?q=a&amp;nbsp;', 'https://example.com/s?q=a'],
+      ['&amp;#32;https://example.com/a', 'https://example.com/a'],
+      ['https://example.com/a?q=&AMP;AMP;lt;b', 'https://example.com/a?q=<b'],
+      [String.raw`https:\/\/example.com\/a?b=1\u0026lt;c`, 'https://example.com/a?b=1<c'],
+      ['https://example.com/a?x=1&amp;&amp;#35;38;lt;b', 'https://example.com/a?x=1<b'],
+      ['https://example.com/a?x=&amp;l&amp;#116;;b', 'https://example.com/a?x=<b'],
+      ['https://example.com/a?x=&amp;amp&amp;#59;lt;b', 'https://example.com/a?x=<b'],
+    ]
+
+    it.each(fixedPointCases)('should repair %s in one pass', (value, expected) => {
+      expect(repairUrl(value)).toBe(expected)
+    })
+
+    const repairedUrls = [
+      'https://example.com/s?q=a',
+      'https://example.com/a?q=<b',
+      'https://example.com/a?b=1<c',
+      "https://example.com/wiki/Don't_Be_Late",
+      'https://example.com/feed?a=1&b=2',
+    ]
+
+    it.each(repairedUrls)('should give back %s as it is on a second repair', (value) => {
+      expect(repairUrl(value)).toBe(value)
+    })
+
+    it('should unescape a url escaped for a JavaScript string whose backslashes are references', () => {
+      const value = 'https:&#92;/&#92;/example.com&#92;/a'
+      const expected = 'https://example.com/a'
+
+      expect(repairUrl(value)).toBe(expected)
     })
   })
 
@@ -5400,6 +5521,85 @@ describe('normalizeUrl', () => {
   })
 })
 
+describe('foldUri', () => {
+  it('should fold the scheme and a leading www', () => {
+    const value = 'http://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an https scheme', () => {
+    const value = 'https://www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a uri without a scheme', () => {
+    const value = 'www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a trailing slash', () => {
+    const value = 'http://www.w3.org/2005/Atom/'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold an empty trailing hash', () => {
+    const value = 'http://purl.org/dc/elements/1.1/#'
+    const expected = 'purl.org/dc/elements/1.1'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold the case of the whole uri', () => {
+    const value = 'HTTP://WWW.W3.ORG/2005/ATOM'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold surrounding whitespace', () => {
+    const value = ' http://www.w3.org/2005/Atom '
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a scheme missing its colon', () => {
+    const value = 'http//www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should keep a fragment that is not empty', () => {
+    const value = 'http://www.w3.org/1999/xhtml#vocab'
+    const expected = 'w3.org/1999/xhtml#vocab'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a urn and drop its empty hash', () => {
+    const value = 'urn:ietf:params:xml:ns:XMPP#'
+    const expected = 'urn:ietf:params:xml:ns:xmpp'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should only lowercase a bare word', () => {
+    const value = 'Self'
+    const expected = 'self'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+})
+
 describe('stripWww', () => {
   it('should strip a leading www label', () => {
     expect(stripWww('www.example.com')).toBe('example.com')
@@ -5978,13 +6178,8 @@ describe('createUrlVariants', () => {
     expect(createUrlVariants('https://user:secret@example.com/feed.xml')).toEqual(expected)
   })
 
-  it('should keep a subdomain under the www variant', () => {
-    const expected = [
-      'https://blog.example.com/feed.xml',
-      'https://www.blog.example.com/feed.xml',
-      'http://blog.example.com/feed.xml',
-      'http://www.blog.example.com/feed.xml',
-    ]
+  it('should skip the www variant for a subdomain', () => {
+    const expected = ['https://blog.example.com/feed.xml', 'http://blog.example.com/feed.xml']
 
     expect(createUrlVariants('https://blog.example.com/feed.xml')).toEqual(expected)
   })
@@ -5999,6 +6194,43 @@ describe('createUrlVariants', () => {
     const expected = ['https://localhost/feed.xml', 'http://localhost/feed.xml']
 
     expect(createUrlVariants('https://localhost/feed.xml')).toEqual(expected)
+  })
+
+  it('should skip the www variant for a platform subdomain', () => {
+    const expected = [
+      'https://blog.tumblr.com/rss',
+      'https://blog.tumblr.com/rss/',
+      'http://blog.tumblr.com/rss',
+      'http://blog.tumblr.com/rss/',
+    ]
+
+    expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
+  })
+
+  it('should keep the www of a subdomain spelled with one', () => {
+    const expected = [
+      'https://ncbi.nlm.nih.gov/pubmed',
+      'https://ncbi.nlm.nih.gov/pubmed/',
+      'https://www.ncbi.nlm.nih.gov/pubmed',
+      'https://www.ncbi.nlm.nih.gov/pubmed/',
+      'http://ncbi.nlm.nih.gov/pubmed',
+      'http://ncbi.nlm.nih.gov/pubmed/',
+      'http://www.ncbi.nlm.nih.gov/pubmed',
+      'http://www.ncbi.nlm.nih.gov/pubmed/',
+    ]
+
+    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
+  })
+
+  it('should keep the www variant for a registered name under a two-label suffix', () => {
+    const expected = [
+      'https://example.co.uk/feed.xml',
+      'https://www.example.co.uk/feed.xml',
+      'http://example.co.uk/feed.xml',
+      'http://www.example.co.uk/feed.xml',
+    ]
+
+    expect(createUrlVariants('https://example.co.uk/feed.xml')).toEqual(expected)
   })
 
   it('should return an empty array for a scheme other than http and https', () => {
@@ -6426,6 +6658,21 @@ describe('filterQuery', () => {
 
     expect(filterQuery(value, isKept)).toBe(expected)
   })
+
+  it('should hand the predicate a non-UTF-8 escape as written', () => {
+    const value = new URL('https://example.com/embed?%E9=1&file=a.ts')
+    const isKeptName = (name: string) => name === '%E9'
+    const expected = '?%E9=1'
+
+    expect(filterQuery(value, isKeptName)).toBe(expected)
+  })
+
+  it('should read the first name past a second opening question mark', () => {
+    const value = new URL('https://example.com/embed??file=a.ts&utm_source=feed')
+    const expected = '??file=a.ts'
+
+    expect(filterQuery(value, isKept)).toBe(expected)
+  })
 })
 
 describe('hasQueryParam', () => {
@@ -6465,5 +6712,200 @@ describe('hasFragmentParam', () => {
 
   it('should return false for an undefined source', () => {
     expect(hasFragmentParam(undefined, 'autoplay')).toBe(false)
+  })
+})
+
+describe('getHostname', () => {
+  it('should return the hostname of a url', () => {
+    const value = 'https://blog.example.com/feed.xml'
+    const expected = 'blog.example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should drop the trailing dot of a fully qualified hostname', () => {
+    const value = 'https://example.com./feed.xml'
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should read a parsed url', () => {
+    const value = new URL('https://example.com./feed.xml')
+    const expected = 'example.com'
+
+    expect(getHostname(value)).toBe(expected)
+  })
+
+  it('should return undefined for a url without a hostname', () => {
+    const value = 'mailto:editor@example.com'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(getHostname(value)).toBeUndefined()
+  })
+})
+
+describe('parseHttpUrl', () => {
+  it('should parse an http url', () => {
+    const value = 'http://example.com/feed.xml'
+    const expected = 'http://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should parse an https url', () => {
+    const value = 'https://example.com/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should resolve a relative url against the base', () => {
+    const value = '/feed.xml'
+    const expected = 'https://example.com/feed.xml'
+
+    const url = parseHttpUrl(value, 'https://example.com/blog/')
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should normalize a single-slash scheme', () => {
+    const value = 'http:/example.com/post'
+    const expected = 'http://example.com/post'
+
+    const url = parseHttpUrl(value)
+
+    expect(url?.href).toBe(expected)
+  })
+
+  it('should return undefined for another scheme', () => {
+    const value = 'ftp://example.com/feed.xml'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an invalid url', () => {
+    const value = 'not a url'
+
+    expect(parseHttpUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for undefined', () => {
+    expect(parseHttpUrl(undefined)).toBeUndefined()
+  })
+})
+
+describe('getWwwPair', () => {
+  it('should pair a bare host with its www form', () => {
+    const value = 'example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should pair a www host with its bare form, bare first', () => {
+    const value = 'www.example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should lowercase the host', () => {
+    const value = 'WWW.Example.com'
+    const expected = ['example.com', 'www.example.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host when only the top-level domain would remain', () => {
+    const value = 'www.com'
+    const expected = ['www.com']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for an IP address', () => {
+    const value = '127.0.0.1'
+    const expected = ['127.0.0.1']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+
+  it('should return only the host for a single label', () => {
+    const value = 'localhost'
+    const expected = ['localhost']
+
+    expect(getWwwPair(value)).toEqual(expected)
+  })
+})
+
+describe('getQueryPairs', () => {
+  it('should read the pairs of a url in order', () => {
+    const value = new URL('https://example.com/feed?page=2&sort=new')
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read the pairs of a query string', () => {
+    const value = '?page=2&sort=new'
+    const expected: Array<[string, string]> = [
+      ['page', '2'],
+      ['sort', 'new'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should decode names and values as a form', () => {
+    const value = '?q=feed+reader&tag%5B%5D=rss'
+    const expected: Array<[string, string]> = [
+      ['q', 'feed reader'],
+      ['tag[]', 'rss'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep an escape that is not UTF-8 as written', () => {
+    const value = '?%E9=1'
+    const expected: Array<[string, string]> = [['%E9', '1']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should read a valueless pair as an empty value', () => {
+    const value = '?live'
+    const expected: Array<[string, string]> = [['live', '']]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should keep a repeated name once per value', () => {
+    const value = '?tag=rss&tag=atom'
+    const expected: Array<[string, string]> = [
+      ['tag', 'rss'],
+      ['tag', 'atom'],
+    ]
+
+    expect(getQueryPairs(value)).toEqual(expected)
+  })
+
+  it('should return no pairs for a url without a query', () => {
+    const value = new URL('https://example.com/feed')
+
+    expect(getQueryPairs(value)).toHaveLength(0)
   })
 })

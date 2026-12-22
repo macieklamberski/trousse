@@ -202,6 +202,13 @@ describe('parseJson', () => {
     expect(parseJson<string>(value)).toBe('https://example.com/feed')
   })
 
+  it('should parse a value opening with a byte order mark', () => {
+    const value = '\ufeff{"title":"Episode 12"}'
+    const expected = { title: 'Episode 12' }
+
+    expect(parseJson<typeof expected>(value)).toEqual(expected)
+  })
+
   it('should return undefined for invalid JSON', () => {
     const value = '{"title": "Episode 12",}'
 
