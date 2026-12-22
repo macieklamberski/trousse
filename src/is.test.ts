@@ -44,9 +44,12 @@ describe('isNumber', () => {
     expect(isNumber(0)).toBe(true)
   })
 
-  it('should return true for NaN and Infinity', () => {
-    expect(isNumber(Number.NaN)).toBe(true)
+  it('should return true for Infinity', () => {
     expect(isNumber(Number.POSITIVE_INFINITY)).toBe(true)
+  })
+
+  it('should return false for NaN', () => {
+    expect(isNumber(Number.NaN)).toBe(false)
   })
 
   it('should return false for numeric strings', () => {
