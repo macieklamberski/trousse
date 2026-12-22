@@ -3,6 +3,7 @@ import { t } from './locales.js'
 import locales from './locales.json' with { type: 'json' }
 import { ignoreSettlement } from './promises.js'
 import type {
+  AnswerFor,
   BuiltUrl,
   ComposedUrlHooks,
   MatchedUrl,
@@ -76,6 +77,8 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 }
 
 const printableStartRegex = /^[!-~]/
+// Up to the first `/`, `?` or `#` that is no part of a reference such as `&#58;`.
+const typedHeadRegex = /^\s*(?:[^\s/?#&]|&#?\w+;?)*/
 // What a person leaves in front of a host, in any order: a blank, a stray dot, as `./feed` and
 // `../feed` are paths, and a feed scheme with no slashes behind it, as in `feed:example.com/rss`.
 const typedLeadRegex = /* @__PURE__ */ new RegExp(
@@ -260,7 +263,8 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     }
 
     // A blank or a dot in front hides the scheme, so `%20mailto:` would read as a host.
-    const trimmed = decodeReferences(url).replace(typedLeadRegex, '')
+    // Only the head is decoded, since a reference behind it is the caller's repair to read.
+    const trimmed = url.replace(typedHeadRegex, decodeReferences).replace(typedLeadRegex, '')
     // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
     // Asked for https, a caller's own repair picks the scheme of `//example.com`.
     const typed =
@@ -283,12 +287,9 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   }
 }
 
-type ToRawUrl = {
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'raw'>): RawUrl
-  <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'raw'>>): RawUrl | undefined
-  // Repeated, since a function passed on as a value takes the types of its last overload.
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'raw'>): RawUrl
-}
+type ToRawUrl = <TUrl extends Nullish<string>>(
+  url: TUrl & UrlInput<TUrl, 'raw'>,
+) => AnswerFor<TUrl, RawUrl>
 
 // Marks a string read from input as a raw url, so it reaches the composed url hooks first.
 export const toRawUrl: ToRawUrl = ((url: Nullish<string>) => {
@@ -314,12 +315,9 @@ export const parseMatchedUrl = (url: Nullish<MatchedUrl>, baseUrl?: string): URL
   return parseUrl(url, baseUrl)
 }
 
-type ToBuiltUrl = {
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'built'>): BuiltUrl
-  <TUrl extends string>(url: Nullish<TUrl & UrlInput<TUrl, 'built'>>): BuiltUrl | undefined
-  // Repeated, since a function passed on as a value takes the types of its last overload.
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'built'>): BuiltUrl
-}
+type ToBuiltUrl = <TUrl extends Nullish<string>>(
+  url: TUrl & UrlInput<TUrl, 'built'>,
+) => AnswerFor<TUrl, BuiltUrl>
 
 // Marks a url a package built from literals and checked values, never one read from input.
 export const toBuiltUrl: ToBuiltUrl = ((url: Nullish<string>) => {

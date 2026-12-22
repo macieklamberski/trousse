@@ -20,6 +20,9 @@ import type {
 } from './types/hooks.js'
 import { collapseSlashRuns } from './urls.js'
 
+type ReadMissingKeyFn = (url: string | undefined) => MatchedUrl
+type ReadKeyTwiceFn = (url: MatchedUrl) => MatchedUrl
+
 const schemeRelativeRegex = /^\/\//
 
 describe('composeUrlHooks', () => {
@@ -499,6 +502,22 @@ describe('composeUrlHooks', () => {
     expect<Array<string>>(keys).toEqual(values)
   })
 
+  it('should refuse a composed hook as a function that never answers undefined', () => {
+    const value: string | undefined = undefined
+    // @ts-expect-error A missing url answers undefined.
+    const readKey: ReadMissingKeyFn = composeUrlHooks().matchUrl
+
+    expect(readKey(value)).toBeUndefined()
+  })
+
+  it('should refuse a composed hook as a function that reads a compare key', () => {
+    const value = 'https://example.com/feed.xml' as MatchedUrl
+    // @ts-expect-error A compare key is never matched again.
+    const readKey: ReadKeyTwiceFn = composeUrlHooks().matchUrl
+
+    expect(readKey(value)).toBe(value)
+  })
+
   it('should clean a link within the page without resolving it', () => {
     const value = '#note'
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
@@ -858,6 +877,13 @@ describe('composeUrlHooks', () => {
       expect(resolveTypedUrl(value)).toBeUndefined()
     })
 
+    it('should leave a reference behind the host to the repair of the caller', () => {
+      const value = 'https://example.com/?a=1&amp;b=2'
+      const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
     it('should add https to a host behind an encoded space', () => {
       const value = '%20www.example.com/episode.mp3'
       const expected = 'https://www.example.com/episode.mp3'
@@ -1115,6 +1141,14 @@ describe('parseMatchedUrl', () => {
 })
 
 describe('toRawUrl', () => {
+  it('should answer a list that can miss a url with one that can', () => {
+    const values: Array<string | undefined> = ['https://example.com/feed.xml', undefined]
+    // @ts-expect-error A missing string answers with no raw url.
+    const urls: Array<RawUrl> = values.map(toRawUrl)
+
+    expect<Array<string | undefined>>(urls).toEqual(values)
+  })
+
   it('should mark a string as a raw url', () => {
     const value = 'https://example.com/feed.xml'
     const raw: RawUrl = toRawUrl(value)
@@ -1211,6 +1245,14 @@ describe('toRawUrl', () => {
 })
 
 describe('toBuiltUrl', () => {
+  it('should answer a list that can miss a url with one that can', () => {
+    const values: Array<string | undefined> = ['https://example.com/feed.xml', undefined]
+    // @ts-expect-error A missing string answers with no built url.
+    const urls: Array<BuiltUrl> = values.map(toBuiltUrl)
+
+    expect<Array<string | undefined>>(urls).toEqual(values)
+  })
+
   it('should mark a string as a built url', () => {
     const value = 'https://www.youtube.com/embed/dQw4w9WgXcQ'
     const built: BuiltUrl = toBuiltUrl(value)

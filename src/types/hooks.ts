@@ -58,22 +58,20 @@ export type UrlHooks = {
 }
 
 // A plain string, or a url of the stage the hook reads. A url of any other stage is never.
-export type UrlInput<TUrl extends string, TStage extends string> =
+export type UrlInput<TUrl extends Nullish<string>, TStage extends string> =
   TUrl extends UrlStage<string> ? (TUrl extends UrlStage<TStage> ? TUrl : never) : TUrl
 
 // The stages a composed hook reads.
 type UrlInputStage = 'raw' | 'repaired' | 'resolved' | 'built'
 
-// A missing url answers undefined.
-export type UrlHookCall<TAnswer> = {
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, UrlInputStage>, baseUrl?: string): TAnswer
-  <TUrl extends string>(
-    url: Nullish<TUrl & UrlInput<TUrl, UrlInputStage>>,
-    baseUrl?: string,
-  ): TAnswer | undefined
-  // Repeated, since a function passed on as a value takes the types of its last overload.
-  <TUrl extends string>(url: TUrl & UrlInput<TUrl, UrlInputStage>, baseUrl?: string): TAnswer
-}
+// Undefined joins the answer only for a url that can be missing. One signature, since a function
+// passed on as a value is checked against one of its overloads alone.
+export type AnswerFor<TUrl, TAnswer> = TAnswer | (TUrl extends string ? never : undefined)
+
+export type UrlHookCall<TAnswer> = <TUrl extends Nullish<string>>(
+  url: TUrl & UrlInput<TUrl, UrlInputStage>,
+  baseUrl?: string,
+) => AnswerFor<TUrl, TAnswer>
 
 // Each member takes the url as read and runs the steps before it, so a url of any stage but a
 // matched one can be handed in, and a second run changes nothing. A compare key is no url.
