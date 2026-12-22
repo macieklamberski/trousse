@@ -699,6 +699,26 @@ describe('composeUrlHooks', () => {
       expect(resolveTypedUrl(value)).toBeUndefined()
     })
 
+    it('should keep the port of a scheme-relative url read as http', () => {
+      const value = '//example.com:443/feed'
+      const expected = 'http://example.com:443/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should drop a url of another scheme behind an encoded space', () => {
+      const value = '%20mailto:editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should read a feed scheme behind an encoded space', () => {
+      const value = '%20feed://example.com/rss'
+      const expected = 'https://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
     it('should add https to a host behind an encoded space', () => {
       const value = '%20www.example.com/episode.mp3'
       const expected = 'https://www.example.com/episode.mp3'

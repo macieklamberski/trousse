@@ -814,8 +814,8 @@ const portRegex = /^\d+(?:[/?#]|$)/
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
-// No scheme name holds one, so a colon behind it belongs to the path or the query.
-const schemeStopRegex = /[/?#%]/
+// Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
+const hostEndRegex = /[/?#]/
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1242,7 +1242,7 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     const beforeColon = url.slice(0, colonIndex)
     const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
     const hasScheme =
-      !isHostWithPort && !schemeStopRegex.test(beforeColon) && !localhostRegex.test(url)
+      !isHostWithPort && !hostEndRegex.test(beforeColon) && !localhostRegex.test(url)
 
     if (hasScheme) {
       return url
@@ -1272,11 +1272,8 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     return url
   }
 
-  // Dot must be in the hostname (before first slash), not in the path.
-  const slashIndex = url.indexOf('/')
-  const dotIndex = url.indexOf('.')
-
-  const hasDotInHost = dotIndex !== -1 && (slashIndex === -1 || dotIndex < slashIndex)
+  // Dot must be in the hostname, not in the path, the query or the fragment.
+  const hasDotInHost = url.split(hostEndRegex, 1)[0].includes('.')
 
   // Exception: localhost is valid without a dot.
   if (!hasDotInHost && !localhostRegex.test(url)) {
@@ -1329,8 +1326,8 @@ const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
 // A url escaped whole, as in `https%3A%2F%2Fexample.com%2Fa`, would join the base as a path. A raw
-// `?` or `#` was added after the escaping, so the escapes behind it belong to the url.
-const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^?#]*/i
+// `/`, `?` or `#` was never escaped, so the escapes behind it belong to the url.
+const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#]*/i
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 

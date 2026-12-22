@@ -25,7 +25,6 @@ import {
   resolveFeedScheme,
   resolveUrl,
   stripUrlIgnorableChars,
-  upgradeScheme,
 } from './urls.js'
 
 type CallUrlHookOptions<TAnswer> = {
@@ -75,6 +74,7 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 }
 
 const printableStartRegex = /^[!-~]/
+const leadingBlanksRegex = /^(?:\s|%20|%0[9ad]|%c2%a0)+/i
 // `./feed` and `../feed` are paths, where `.www.example.com` is a host behind a stray dot.
 const strayDotsRegex = /^\.+(?=[^./\\?#])/
 
@@ -247,18 +247,18 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
-    const trimmed = url.trim()
-    // The repair turns every feed scheme into https, so it is read first.
-    const repaired = calls.repairUrl<string>(resolveFeedScheme(trimmed, scheme))
+    // An escaped blank in front hides the scheme, so `%20mailto:` would read as a host.
+    const trimmed = url.replace(leadingBlanksRegex, '').trim()
+    // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
+    // Asked for https, a caller's own repair picks the scheme of `//example.com`.
+    const typed =
+      scheme === 'http' && trimmed.startsWith('//')
+        ? addMissingScheme(trimmed, scheme)
+        : resolveFeedScheme(trimmed, scheme)
+    const repaired = calls.repairUrl<string>(typed)
 
     if (isBlankUrl(repaired)) {
       return
-    }
-
-    // The repair writes https for `//example.com`, which names no scheme. Asked for https, the
-    // scheme a caller's own repair picks stays.
-    if (scheme === 'http' && trimmed.startsWith('//')) {
-      return calls.resolveUrl<string>(upgradeScheme(repaired, scheme))
     }
 
     return calls.resolveUrl<string>(addMissingScheme(repaired.replace(strayDotsRegex, ''), scheme))

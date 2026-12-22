@@ -3280,6 +3280,12 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(expected)
   })
 
+  it('should leave a relative url with a dot and a colon in its query unchanged', () => {
+    const value = 'search?q=a.b:c'
+
+    expect(addMissingScheme(value)).toBe(value)
+  })
+
   it('should leave an app scheme with dots unchanged', () => {
     const value = 'com.example.app://open/x'
 
@@ -4213,6 +4219,13 @@ describe('repairUrl', () => {
   it('should keep the escapes of a query added to a url escaped whole', () => {
     const value = 'https%3A%2F%2Fexample.com%2Fsearch?q=a%26b'
     const expected = 'https://example.com/search?q=a%26b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes of a raw path behind an escaped scheme', () => {
+    const value = 'https%3A%2F%2Fexample.com/a%2Fb.jpg'
+    const expected = 'https://example.com/a%2Fb.jpg'
 
     expect(repairUrl(value)).toBe(expected)
   })
