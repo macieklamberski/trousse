@@ -78,6 +78,8 @@ const printableStartRegex = /^[!-~]/
 const leadingBlanksRegex = /^(?:\s|%20|%0[9ad]|%c2%a0)+/i
 // `./feed` and `../feed` are paths, where `.www.example.com` is a host behind a stray dot.
 const strayDotsRegex = /^\.+(?=[^./\\?#])/
+// Behind a scheme, the mailbox of `editor@example.com` would read as the user of the host.
+const mailAddressRegex = /^[^/?#]*@/
 
 // A browser strips C0 controls and spaces from the edges of a url, so one made only of them, or
 // only of blank characters, names no url, and a resolver joining it to the base answers with the
@@ -260,7 +262,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
         : resolveFeedScheme(trimmed, scheme)
     const repaired = calls.repairUrl<string>(typed)
 
-    if (isBlankUrl(repaired)) {
+    if (isBlankUrl(repaired) || mailAddressRegex.test(repaired)) {
       return
     }
 

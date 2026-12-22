@@ -693,6 +693,18 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
     })
 
+    it('should drop a mail address', () => {
+      const value = 'editor@example.com'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
+    it('should keep the user a url with a scheme names', () => {
+      const value = 'https://user:password@example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+    })
+
     it('should drop a path relative to the parent directory', () => {
       const value = '../example.com/feed'
 
