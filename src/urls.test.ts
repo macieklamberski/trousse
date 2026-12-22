@@ -4187,6 +4187,13 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(value)
   })
 
+  it('should keep a control character of a url escaped whole escaped', () => {
+    const value = 'https%3A%2F%2Fexample.com%2Fa%00b%0D%0Ac'
+    const expected = 'https://example.com/a%00b%0D%0Ac'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should decode a url escaped whole', () => {
     const value = 'http%3A%2F%2Fexample.com%2Findex.php%3Froute%3Dproduct%26path%3D60'
     const expected = 'http://example.com/index.php?route=product&path=60'

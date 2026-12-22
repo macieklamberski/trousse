@@ -1310,11 +1310,17 @@ const strippedDelimiterRegex = /2F|3F|3A/i
 // A url escaped whole, as in `https%3A%2F%2Fexample.com%2Fa`, would join the base as a path. A raw
 // `/`, `?`, `#` or `&` was never escaped, so the escapes behind it belong to the url.
 const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#&]*/i
+const controlCharRegex = /\p{Cc}/gu
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 
 // The url parser reads a backslash as a slash.
 const ownHostRegex = /^[\\/]{2}/
+
+// A control character stays escaped, since neither markup nor a database text column takes a NUL.
+const decodeEscapedUrl = (url: string): string => {
+  return decodePercent(url).replace(controlCharRegex, encodeURIComponent)
+}
 
 const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
@@ -1332,7 +1338,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = decodeReferences(repairedUrl)
   }
 
-  repairedUrl = repairedUrl.replace(encodedUrlRegex, decodePercent)
+  repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)

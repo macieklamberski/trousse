@@ -928,6 +928,34 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
     })
 
+    it('should drop the direction marks around a url', () => {
+      const value = '\u202Ahttps://example.com/feed\u202C'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a direction isolate in front of a bare host', () => {
+      const value = '\u2066example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop an encoded direction mark in front of a url', () => {
+      const value = '%E2%80%AAhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a soft hyphen in front of a url', () => {
+      const value = '\u00ADhttps://example.com/feed'
+      const expected = 'https://example.com/feed'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
     it('should drop a zero-width space behind a url', () => {
       const value = 'https://example.com/feed\u200b'
       const expected = 'https://example.com/feed'

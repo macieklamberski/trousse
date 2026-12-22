@@ -79,18 +79,19 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 const printableStartRegex = /^[!-~]/
 // Up to the end of the host or of a scheme, where a `#` can belong to a reference such as `&#58;`.
 const typedHeadRegex = /^[\s.]*(?:\/\/)?(?:[^\s/?#&]|&#?\w+;?)*/
-// Blanks with U+0085, C0 controls, the zero-width characters with the direction marks, and the
-// word joiner, which come along with a link copied from a page or a chat.
-const invisibleClass = '[\\s\\x00-\\x1F\\x85\\u200B-\\u200F\\u2060]'
-const encodedInvisible = '%[01][0-9a-f]|%20|%c2%(?:85|a0)|%e2%80%8[b-f]|%e2%81%a0|%ef%bb%bf'
+// Blanks, controls and format characters, such as a zero-width space or a direction mark, which
+// come along with a link copied from a page or a chat.
+const invisibleClass = '[\\s\\p{Cc}\\p{Cf}]'
+const encodedInvisible =
+  '%[01][0-9a-f]|%20|%c2%(?:85|a0|ad)|%e2%80%(?:8[b-f]|a[a-e])|%e2%81%a[0-9a-f]|%ef%bb%bf'
 // What a person leaves in front of a host, in any order: an invisible character, a stray dot, as
 // `./feed` and `../feed` are paths, and a feed scheme with no slashes, as in `feed:example.com`.
 const typedLeadRegex = /* @__PURE__ */ new RegExp(
   `^(?:${invisibleClass}|${encodedInvisible}|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
-  'i',
+  'iu',
 )
 // The lookbehind starts the match only at the head of a run, so a long inner run is read once.
-const typedTailRegex = /* @__PURE__ */ new RegExp(`(?<!${invisibleClass})${invisibleClass}+$`)
+const typedTailRegex = /* @__PURE__ */ new RegExp(`(?<!${invisibleClass})${invisibleClass}+$`, 'u')
 // Behind a scheme, the mailbox of `editor@example.com` would read as the user of the host.
 const mailAddressRegex = /^[^/?#]*@/
 
