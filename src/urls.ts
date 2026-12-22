@@ -814,6 +814,8 @@ const portRegex = /^\d+(?:[/?#]|$)/
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
+// No scheme name holds one, so a colon behind it belongs to the path or the query.
+const schemeStopRegex = /[/?#%]/
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1239,7 +1241,8 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   if (colonIndex > 0) {
     const beforeColon = url.slice(0, colonIndex)
     const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
-    const hasScheme = !isHostWithPort && !beforeColon.includes('/') && !localhostRegex.test(url)
+    const hasScheme =
+      !isHostWithPort && !schemeStopRegex.test(beforeColon) && !localhostRegex.test(url)
 
     if (hasScheme) {
       return url

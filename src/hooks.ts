@@ -75,6 +75,8 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 }
 
 const printableStartRegex = /^[!-~]/
+// `./feed` and `../feed` are paths, where `.www.example.com` is a host behind a stray dot.
+const strayDotsRegex = /^\.+(?=[^./\\?#])/
 
 // A browser strips C0 controls and spaces from the edges of a url, so one made only of them, or
 // only of blank characters, names no url, and a resolver joining it to the base answers with the
@@ -258,7 +260,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return calls.resolveUrl<string>(upgradeScheme(repaired, scheme))
     }
 
-    return calls.resolveUrl<string>(addMissingScheme(repaired, scheme))
+    return calls.resolveUrl<string>(addMissingScheme(repaired.replace(strayDotsRegex, ''), scheme))
   }
 
   return {

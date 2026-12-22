@@ -667,6 +667,26 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
     })
 
+    it('should add https to a host whose query holds a url', () => {
+      const value = 'www.example.com?url=https://example.org/post'
+      const expected = 'https://www.example.com?url=https://example.org/post'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should add https to a host behind a stray dot', () => {
+      const value = '.www.example.com/episode.mp3'
+      const expected = 'https://www.example.com/episode.mp3'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
+    it('should drop a path relative to the parent directory', () => {
+      const value = '../example.com/feed'
+
+      expect(resolveTypedUrl(value)).toBeUndefined()
+    })
+
     it('should add https to a host behind an encoded space', () => {
       const value = '%20www.example.com/episode.mp3'
       const expected = 'https://www.example.com/episode.mp3'

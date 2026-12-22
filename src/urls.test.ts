@@ -3273,6 +3273,13 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(value)
   })
 
+  it('should add scheme to a host whose query holds a colon', () => {
+    const value = 'example.com?q=a:b'
+    const expected = 'https://example.com?q=a:b'
+
+    expect(addMissingScheme(value)).toBe(expected)
+  })
+
   it('should leave an app scheme with dots unchanged', () => {
     const value = 'com.example.app://open/x'
 
