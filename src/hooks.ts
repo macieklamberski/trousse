@@ -217,8 +217,10 @@ const createUrlHookCalls = (hooks: UrlHooks): UrlHookCalls => {
       return
     }
 
+    // Resolved, a link within the page such as `#note` would lead away from it.
+    const resolved = repaired.startsWith('#') ? undefined : resolveRepaired(repaired, baseUrl)
     // A url resolveUrlFn rejected, such as a `mailto:` link, is cleaned as published.
-    const answer = callCleanHook(resolveRepaired(repaired, baseUrl) ?? url)
+    const answer = callCleanHook(resolved ?? url)
 
     if (isBlankUrl(answer)) {
       return
@@ -237,11 +239,12 @@ const createUrlHookCalls = (hooks: UrlHooks): UrlHookCalls => {
 
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
 // string, resolve it against the base, then clean or match it. The resolve refuses anything but an
-// absolute http(s) url, which is then cleaned as published and matched as repaired. Each composed
-// hook takes the url as read and runs the steps before it itself, so no caller can skip one. A hook
-// that throws counts as one that answered its input, so a throwing resolve hands on the repaired
-// url, which the guard keeps when absolute and drops when relative. A blank repair and an
-// undefined or blank clean drop the url. A blank match leaves the url compared as it is.
+// absolute http(s) url, which is then cleaned as published and matched as repaired. A link
+// within the page, such as `#note`, is cleaned as published without a resolve. Each composed hook
+// takes the url as read and runs the steps before it itself, so no caller can skip one. A hook that
+// throws counts as one that answered its input, so a throwing resolve hands on the repaired url,
+// which the guard keeps when absolute and drops when relative. A blank repair and an undefined or
+// blank clean drop the url. A blank match leaves the url compared as it is.
 export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   const calls = createUrlHookCalls(hooks)
 

@@ -472,6 +472,31 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
   })
 
+  it('should clean a link within the page as published', () => {
+    const value = '#note'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: (url) => `${url}-cleaned` })
+    const expected = '#note-cleaned'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should clean a link within the page when resolveUrlFn throws without a base', () => {
+    const value = '#note'
+    const { cleanUrl } = composeUrlHooks({
+      resolveUrlFn: (url, base) => new URL(url, base).href,
+    })
+
+    expect<string | undefined>(cleanUrl(value)).toBe(value)
+  })
+
+  it('should resolve a relative url that ends in a fragment', () => {
+    const value = 'post#note'
+    const { cleanUrl } = composeUrlHooks()
+    const expected = 'https://example.org/blog/post#note'
+
+    expect<string | undefined>(cleanUrl(value, baseUrl)).toBe(expected)
+  })
+
   it('should drop a url from the output when repairUrlFn answers with an empty string', () => {
     const value = 'https://example.com/feed.xml'
     const { cleanUrl } = composeUrlHooks({ repairUrlFn: () => '' })
