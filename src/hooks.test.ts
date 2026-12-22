@@ -20,6 +20,8 @@ import type {
 } from './types/hooks.js'
 import { collapseSlashRuns } from './urls.js'
 
+const schemeRelativeRegex = /^\/\//
+
 describe('composeUrlHooks', () => {
   const baseUrl = 'https://example.org/blog/'
 
@@ -665,6 +667,16 @@ describe('composeUrlHooks', () => {
       const expected = 'http://example.com/feed'
 
       expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
+    it('should keep the scheme repairUrlFn picks for a scheme-relative url', () => {
+      const value = '//example.com/feed'
+      const expected = 'http://example.com/feed'
+      const hooks = composeUrlHooks({
+        repairUrlFn: (url) => url.replace(schemeRelativeRegex, 'http://'),
+      })
+
+      expect<string | undefined>(hooks.resolveTypedUrl(value)).toBe(expected)
     })
 
     it('should add https to a host whose query holds a url', () => {

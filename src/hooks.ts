@@ -255,8 +255,9 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
-    // The repair writes https for `//example.com`, which names no scheme.
-    if (trimmed.startsWith('//')) {
+    // The repair writes https for `//example.com`, which names no scheme. Asked for https, the
+    // scheme a caller's own repair picks stays.
+    if (scheme === 'http' && trimmed.startsWith('//')) {
       return calls.resolveUrl<string>(upgradeScheme(repaired, scheme))
     }
 
