@@ -90,14 +90,8 @@ const typedLeadRegex = /* @__PURE__ */ new RegExp(
   `^(?:${invisibleClass}|${encodedInvisible}|\\.+(?=[^./\\\\?#])|(?:${feedSchemes.join('|')})(?!//))+`,
   'iu',
 )
-const invisibleRegex = /* @__PURE__ */ new RegExp(
-  `^(?:${invisibleClass}|${encodedInvisible})*$`,
-  'iu',
-)
-const typedTailRegex = /* @__PURE__ */ new RegExp(
-  `(?:${invisibleClass}+|${encodedInvisible}|&(?:amp;)*#?\\w+;)$`,
-  'iu',
-)
+const invisibleRegex = /* @__PURE__ */ new RegExp(`^${invisibleClass}*$`, 'u')
+const typedTailRegex = /* @__PURE__ */ new RegExp(`(?:${invisibleClass}+|&(?:amp;)*#?\\w+;)$`, 'u')
 
 // Longer than any reference to an invisible character, so a long url is not read again per step.
 const typedTailLength = 48
@@ -122,8 +116,8 @@ const isBlankUrl = (url: unknown): boolean => {
   return !isNonEmptyString(url) || !stripUrlIgnorableChars(url)
 }
 
-// Drops the invisible characters behind a typed url, in the spellings typedLeadRegex reads in
-// front. A reference to any other character is the caller's repair to read.
+// Drops the invisible characters behind a typed url, literal or as a reference. A percent escape
+// stays, since there it can be data, as in `?delimiter=%09`.
 const trimTypedTail = (url: string): string => {
   let end = url.length
 

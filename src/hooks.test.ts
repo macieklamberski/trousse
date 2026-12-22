@@ -963,21 +963,10 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
     })
 
-    const invisibleTails = [
-      '&#8203;',
-      '&#x200B;',
-      '&amp;#8203;',
-      '&nbsp;',
-      '%E2%80%8B',
-      '%e2%80%8b',
-      '%C2%A0',
-      '%20',
-      '%0A',
-      '&#8203;%E2%80%8B\u200b',
-    ]
+    const invisibleTails = ['&#8203;', '&#x200B;', '&amp;#8203;', '&nbsp;', '&#8203;\u200b&nbsp;']
 
     it.each(invisibleTails)(
-      'should drop an escaped invisible character behind a url: %s',
+      'should drop a reference to an invisible character behind a url: %s',
       (tail) => {
         const value = `https://example.com/feed${tail}`
         const expected = 'https://example.com/feed'
@@ -986,14 +975,17 @@ describe('composeUrlHooks', () => {
       },
     )
 
-    const visibleTails = ['&amp;', '&copy;', '%C3%A9', '%2F']
+    const visibleTails = ['&amp;', '&copy;', '%C3%A9', '%2F', '%09', '%3D%0A', '%E2%80%8C']
 
-    it.each(visibleTails)('should leave a visible tail to the repair of the caller: %s', (tail) => {
-      const value = `https://example.com/?page=1${tail}`
-      const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
+    it.each(visibleTails)(
+      'should leave a tail that can be data to the repair of the caller: %s',
+      (tail) => {
+        const value = `https://example.com/?page=1${tail}`
+        const { resolveTypedUrl } = composeUrlHooks({ repairUrlFn: (url) => url })
 
-      expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
-    })
+        expect<string | undefined>(resolveTypedUrl(value)).toBe(value)
+      },
+    )
 
     it('should drop a long run of escaped zero-width spaces behind a url', () => {
       const value = `https://example.com/feed${'&#8203;'.repeat(100_000)}`
