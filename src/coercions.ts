@@ -49,9 +49,10 @@ export const coerceBoolean = (value: unknown): boolean | undefined => {
 // See: https://tc39.es/ecma262/#sec-date-time-string-format.
 const nonYearDigitsRegex = /^\s*(\d{1,3}|\d{5,})\s*$/
 
-// A date printed from NaN fields still parses: `', NaN  NaN NaN:NaN:NaN +0200'` reads `+0200` as
-// the year 200.
-const nanTokenRegex = /\bNaN\b/
+// A timezone offset with no date beside it parses as a year: `+0200` reads as the year 200, also
+// inside `', NaN  NaN NaN:NaN:NaN +0200'`, a date printed from empty fields.
+const trailingOffsetRegex = /[+-]\d{2}:?\d{2}\s*$/
+const digitRegex = /\d/
 
 export const coerceDate = (value: unknown): Date | undefined => {
   if (isValidDate(value)) {
@@ -62,7 +63,11 @@ export const coerceDate = (value: unknown): Date | undefined => {
     return
   }
 
-  if (isString(value) && nanTokenRegex.test(value)) {
+  if (
+    isString(value) &&
+    trailingOffsetRegex.test(value) &&
+    !digitRegex.test(value.replace(trailingOffsetRegex, ''))
+  ) {
     return
   }
 
