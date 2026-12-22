@@ -5,13 +5,14 @@ export const isString = (value: unknown): value is string => {
   return typeof value === 'string'
 }
 
+// NaN is a number type with no number in it, so it is refused. Infinity passes.
 export const isNumber = (value: unknown): value is number => {
   // biome-ignore lint/plugin/useTypeofGuard: This is isNumber.
-  return typeof value === 'number'
+  return typeof value === 'number' && !Number.isNaN(value)
 }
 
-// Number.isInteger and Number.isFinite narrow nothing, so these narrow to number. Both reject NaN
-// and Infinity, which isNumber accepts.
+// Number.isInteger and Number.isFinite narrow nothing, so these narrow to number. Both reject
+// Infinity, which isNumber accepts.
 export const isInteger = (value: unknown): value is number => {
   return Number.isInteger(value)
 }

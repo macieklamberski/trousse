@@ -37,11 +37,8 @@ describe('coerceString', () => {
     expect(coerceString(value)).toBe(expected)
   })
 
-  it('should convert NaN to string', () => {
-    const value = Number.NaN
-    const expected = 'NaN'
-
-    expect(coerceString(value)).toBe(expected)
+  it('should return undefined for NaN', () => {
+    expect(coerceString(Number.NaN)).toBeUndefined()
   })
 
   it('should convert negative number to string', () => {

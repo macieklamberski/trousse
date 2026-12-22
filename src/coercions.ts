@@ -13,7 +13,7 @@ export const coerceString = (value: unknown): string | undefined => {
 
 export const coerceNumber = (value: unknown): number | undefined => {
   if (isNumber(value)) {
-    return Number.isNaN(value) ? undefined : value
+    return value
   }
 
   // StringToNumber reads a string of only whitespace as 0, with the whitespace set `trim` strips.
