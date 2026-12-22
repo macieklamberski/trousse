@@ -4223,6 +4223,13 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should keep the escapes of a param added to a url escaped whole', () => {
+    const value = 'https%3A%2F%2Fexample.com%2Fsearch%3Fq%3Da&title=R%26B'
+    const expected = 'https://example.com/search?q=a&title=R%26B'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should keep the escapes of a raw path behind an escaped scheme', () => {
     const value = 'https%3A%2F%2Fexample.com/a%2Fb.jpg'
     const expected = 'https://example.com/a%2Fb.jpg'

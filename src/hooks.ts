@@ -26,6 +26,7 @@ import {
   resolveUrl,
   stripUrlIgnorableChars,
 } from './urls.js'
+import { decodeReferences } from './utils/references.js'
 
 type CallUrlHookOptions<TAnswer> = {
   call: () => TAnswer
@@ -247,8 +248,10 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
-    // An escaped blank in front hides the scheme, so `%20mailto:` would read as a host.
-    const trimmed = url.replace(leadingBlanksRegex, '').trim()
+    // A blank or a dot in front hides the scheme, so `%20mailto:` would read as a host.
+    const trimmed = decodeReferences(url)
+      .replace(leadingBlanksRegex, '')
+      .replace(strayDotsRegex, '')
     // The repair writes https for every feed scheme and for `//example.com`, so http goes in first.
     // Asked for https, a caller's own repair picks the scheme of `//example.com`.
     const typed =
@@ -261,7 +264,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       return
     }
 
-    return calls.resolveUrl<string>(addMissingScheme(repaired.replace(strayDotsRegex, ''), scheme))
+    return calls.resolveUrl<string>(addMissingScheme(repaired, scheme))
   }
 
   return {

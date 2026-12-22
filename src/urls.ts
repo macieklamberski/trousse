@@ -1,4 +1,3 @@
-import { decodeHTMLStrict } from 'entities'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -14,6 +13,7 @@ import type {
   RegistrableDomainOptions,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
+import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'
 
 const httpSchemes = ['http:', 'https:']
 
@@ -1094,8 +1094,6 @@ export const fixMalformedQuery = (url: string): string => {
   return `${head.slice(0, queryIndex)}?${query}${head.slice(ownEnd)}${fragment}`
 }
 
-const escapedAmpersandRegex = /&(?:amp;)*(?:#|%23)(?:0*38|[xX]0*26);|&(?:amp;)+/g
-
 // A page that escapes its markup twice leaves `&amp;` in the attribute, so every pair after it
 // reads as `amp;{name}`. Some publishers write `&#038;`, `&#38;` or `&#x26;` for `&`, and one
 // escaped twice leaves it raw, where a url parser reads its `#` as the start of the fragment and
@@ -1326,27 +1324,10 @@ const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
 const strippedDelimiterRegex = /2F|3F|3A/i
 
 // A url escaped whole, as in `https%3A%2F%2Fexample.com%2Fa`, would join the base as a path. A raw
-// `/`, `?` or `#` was never escaped, so the escapes behind it belong to the url.
-const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#]*/i
+// `/`, `?`, `#` or `&` was never escaped, so the escapes behind it belong to the url.
+const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#&]*/i
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
-
-// No page escapes its markup ten times over. Strict decoding keeps `?id=1&copy=2` as it is.
-const decodeReferences = (url: string): string => {
-  let decodedUrl = url
-
-  for (let pass = 0; pass < 10 && decodedUrl.includes('&'); pass++) {
-    const nextUrl = fixEscapedAmpersands(decodeHTMLStrict(decodedUrl))
-
-    if (nextUrl === decodedUrl) {
-      break
-    }
-
-    decodedUrl = nextUrl
-  }
-
-  return stripBlankEdges(decodedUrl)
-}
 
 // The url parser reads a backslash as a slash.
 const ownHostRegex = /^[\\/]{2}/

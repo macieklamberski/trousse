@@ -699,6 +699,19 @@ describe('composeUrlHooks', () => {
       expect(resolveTypedUrl(value)).toBeUndefined()
     })
 
+    const hiddenSchemeUrls = [
+      '&#32;feed://example.com/rss',
+      '\u0085feed://example.com/rss',
+      '.feed://example.com/rss',
+      '&#47;&#47;example.com/rss',
+    ]
+
+    it.each(hiddenSchemeUrls)('should read %s as the given scheme', (value) => {
+      const expected = 'http://example.com/rss'
+
+      expect<string | undefined>(resolveTypedUrl(value, 'http')).toBe(expected)
+    })
+
     it('should keep the port of a scheme-relative url read as http', () => {
       const value = '//example.com:443/feed'
       const expected = 'http://example.com:443/feed'
