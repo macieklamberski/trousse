@@ -1365,9 +1365,10 @@ const decodeReferences = (url: string): string => {
   return stripBlankEdges(decodedUrl)
 }
 
-// Repairs a raw reference from markup or user input where the broken form has one reading, so the
-// repaired url is safe to write out. It checks no scheme: resolving the url drops `javascript:`.
-export const repairUrl: RepairUrlFn = (url, baseUrl) => {
+// The url parser reads a backslash as a slash.
+const ownHostRegex = /^[\\/]{2}/
+
+const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
   // first. Every blank character goes, NBSP, U+FEFF and U+0085 too, which the URL parser keeps
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
@@ -1417,7 +1418,36 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     return addMissingScheme(repairedUrl)
   }
 
+  // The parser takes the scheme from the base and any run of slashes, so the host of `//=example.com`
+  // and `///example.com,` is read for junk only after the join.
+  if (resolved && ownHostRegex.test(stripUrlIgnorableChars(repairedUrl))) {
+    const joinedUrl = resolved.href
+    const repairedJoinedUrl = applyRepairs(joinedUrl)
+
+    return repairedJoinedUrl === joinedUrl ? repairedUrl : repairedJoinedUrl
+  }
+
   return repairedUrl
+}
+
+// Repairs a raw reference from markup or user input where the broken form has one reading, so the
+// repaired url is safe to write out. It checks no scheme: resolving the url drops `javascript:`.
+// One repair can uncover another, so they run until none applies and a second call changes nothing.
+export const repairUrl: RepairUrlFn = (url, baseUrl) => {
+  let repairedUrl = url
+
+  for (let pass = 0; pass < 10; pass++) {
+    const nextUrl = applyRepairs(repairedUrl, baseUrl)
+
+    if (nextUrl === repairedUrl) {
+      return repairedUrl
+    }
+
+    repairedUrl = nextUrl
+  }
+
+  // Ten passes settle every link a page writes. A half repaired one would change on a second call.
+  return url
 }
 
 // Joins a relative or protocol-relative reference to the base and answers only with an http(s)
