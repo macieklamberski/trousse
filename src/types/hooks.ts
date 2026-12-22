@@ -26,11 +26,12 @@ export type RepairUrlFn = (url: string, baseUrl?: string) => string
 // Joins a repaired url to the base, answering undefined for anything but an http(s) url.
 export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
 
-// Turns a resolved url into the form only compared, never written out.
+// Turns a resolved url into the form only compared, never written out. A url the resolve refused,
+// such as a `mailto:` link, reaches it too, and is returned unchanged.
 export type MatchUrlFn = (url: string) => string
 
-// Turns a resolved url into the form written to the output. An undefined or blank answer drops
-// the url.
+// Turns a resolved url into the form written to the output. A url the resolve refused reaches it
+// too, and is returned unchanged. An undefined or blank answer drops the url.
 export type CleanUrlFn = (url: string) => string | undefined
 
 // The caller hook a throw or a rejection came from.
@@ -47,8 +48,8 @@ export type UrlHookThrowFn = (error: unknown, info: UrlHookThrowInfo) => void
 export type UrlHooks = {
   repairUrlFn?: RepairUrlFn // Default: repairUrl
   resolveUrlFn?: ResolveUrlFn // Default: resolveUrl
-  matchUrlFn?: MatchUrlFn // Default: cleanUrlFn, or the url as it arrived without one
-  cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
+  matchUrlFn?: MatchUrlFn // Default: cleanUrlFn, or the resolved url without one
+  cleanUrlFn?: CleanUrlFn // Default: the resolved url
   // With it a throw is reported and counts as answering the input. Without it a sync throw
   // reaches the caller, and so does a hook that returns a promise.
   onThrow?: UrlHookThrowFn

@@ -373,6 +373,14 @@ describe('composeUrlHooks', () => {
     expect<string | undefined>(cleanUrl(value)).toBe(expected)
   })
 
+  it('should drop the url when cleanUrlFn answers with only control characters', () => {
+    const value = 'https://example.com/feed.xml'
+    const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => '\u0000\u0001' })
+    const expected = undefined
+
+    expect<string | undefined>(cleanUrl(value)).toBe(expected)
+  })
+
   it('should answer with a cleanUrlFn result that has blank edges as written', () => {
     const value = 'https://example.com/feed.xml?utm_source=feed'
     const { cleanUrl } = composeUrlHooks({ cleanUrlFn: () => ' https://example.com/feed.xml ' })

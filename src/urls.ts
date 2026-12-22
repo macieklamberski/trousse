@@ -1365,8 +1365,8 @@ const decodeReferences = (url: string): string => {
   return stripBlankEdges(decodedUrl)
 }
 
-// The url parser drops tabs and newlines and reads a backslash as a slash.
-const ownHostRegex = /^[\\/][\t\n\r]*[\\/]/
+// The url parser reads a backslash as a slash.
+const ownHostRegex = /^[\\/]{2}/
 
 const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // The repair steps below match from the start of the string, so surrounding whitespace goes
@@ -1420,7 +1420,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   // The parser takes the scheme from the base and any run of slashes, so the host of `//=example.com`
   // and `///example.com,` is read for junk only after the join.
-  if (resolved && ownHostRegex.test(repairedUrl)) {
+  if (resolved && ownHostRegex.test(stripUrlIgnorableChars(repairedUrl))) {
     const joinedUrl = resolved.href
     const repairedJoinedUrl = applyRepairs(joinedUrl)
 
@@ -1440,13 +1440,14 @@ export const repairUrl: RepairUrlFn = (url, baseUrl) => {
     const nextUrl = applyRepairs(repairedUrl, baseUrl)
 
     if (nextUrl === repairedUrl) {
-      break
+      return repairedUrl
     }
 
     repairedUrl = nextUrl
   }
 
-  return repairedUrl
+  // Ten passes settle every link a page writes. A half repaired one would change on a second call.
+  return url
 }
 
 // Joins a relative or protocol-relative reference to the base and answers only with an http(s)
