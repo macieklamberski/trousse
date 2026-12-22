@@ -4137,6 +4137,55 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should read a folder after a one-slash scheme as a path on the base', () => {
+    const value = 'https:/blog/post'
+    const expected = '/blog/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a folder after a one-slash scheme as a path when the base has another scheme', () => {
+    const value = 'http:/blog/post'
+    const expected = '/blog/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a query after a one-slash scheme as a query on the base', () => {
+    const value = 'http:/?p=1'
+    const expected = '/?p=1'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a name with a dot after a one-slash scheme as the host', () => {
+    const value = 'https:/example.org/post'
+    const expected = 'https://example.org/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read localhost after a one-slash scheme as the host', () => {
+    const value = 'https:/localhost/post'
+    const expected = 'https://localhost/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a name with a port after a one-slash scheme as the host', () => {
+    const value = 'https:/myhost:3000/post'
+    const expected = 'https://myhost:3000/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a folder after a one-slash scheme as the host without a base', () => {
+    const value = 'https:/blog/post'
+    const expected = 'https://blog/post'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should convert a feed scheme when a base is given', () => {
     const value = 'feed://other.com/feed.xml'
     const base = 'https://example.com/'
