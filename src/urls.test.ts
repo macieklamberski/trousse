@@ -3946,6 +3946,51 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  it('should drop a second doubled scheme the first repair uncovers', () => {
+    const value = 'http://http://http://example.com/a'
+    const expected = 'http://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop junk opening the host of a scheme-relative url with a base', () => {
+    const value = '//=example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop junk closing a host behind three slashes with a base', () => {
+    const value = '///example.com,/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop junk opening a host behind a control character with a base', () => {
+    const value = '\u0001//=example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep a url that ten passes do not settle as written', () => {
+    const value = `${'http://'.repeat(100_000)}http://example.com/a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a scheme-relative url with a sound host as written with a base', () => {
+    const value = '//example.com/a b'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = '//example.com/a b'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
   it('should drop an encoded space opening a bare host', () => {
     const value = '%20www.example.com/ep.mp3'
     const expected = 'https://www.example.com/ep.mp3'
@@ -6925,5 +6970,53 @@ describe('getQueryPairs', () => {
     const value = new URL('https://example.com/feed')
 
     expect(getQueryPairs(value)).toHaveLength(0)
+  })
+})
+
+describe('repairUrl then resolveUrl on random strings', () => {
+  // biome-ignore format: One fragment per line would hide what the list covers.
+  const fragments = [
+    'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
+    'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
+    '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
+    ']', '\\', '\\/', '\\u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    'http://example.com/', '//example.com/', 'http//example.com/',
+  ]
+
+  // A fixed seed, so a failing string fails again on the next run.
+  const generateStrings = (count: number): Array<string> => {
+    let seed = 12345
+
+    const pick = (limit: number): number => {
+      seed ^= seed << 13
+      seed ^= seed >>> 17
+      seed ^= seed << 5
+
+      return (seed >>> 0) % limit
+    }
+
+    return Array.from({ length: count }, () => {
+      return Array.from({ length: 1 + pick(9) }, () => fragments[pick(fragments.length)]).join('')
+    })
+  }
+
+  const values = generateStrings(20_000)
+
+  const baseUrls: Array<string | undefined> = [undefined, 'https://example.org/blog/post']
+
+  it.each(baseUrls)('should answer a second run with the same url for the base %s', (baseUrl) => {
+    const changed = values.filter((value) => {
+      const repaired = repairUrl(value, baseUrl)
+      const resolved = resolveUrl(repaired, baseUrl)
+
+      if (repairUrl(repaired, baseUrl) !== repaired) {
+        return true
+      }
+
+      return !!resolved && resolveUrl(repairUrl(resolved, baseUrl), baseUrl) !== resolved
+    })
+    const expected: Array<string> = []
+
+    expect(changed).toEqual(expected)
   })
 })

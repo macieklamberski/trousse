@@ -7,7 +7,7 @@ type UrlStage<TStage extends string> = string & { readonly [urlStage]: TStage }
 // A url string as an attribute, a payload or a caller handed it, before any hook ran.
 export type RawUrl = UrlStage<'raw'>
 
-// A url the repair hook answered with, not yet resolved, so never repaired again.
+// A url the repair hook answered with, not yet resolved.
 export type RepairedUrl = UrlStage<'repaired'>
 
 // A url the composed hooks resolved to an absolute http(s) url. Only composeUrlHooks returns one.
@@ -26,11 +26,12 @@ export type RepairUrlFn = (url: string, baseUrl?: string) => string
 // Joins a repaired url to the base, answering undefined for anything but an http(s) url.
 export type ResolveUrlFn = (url: string, baseUrl?: string) => string | undefined
 
-// Turns a resolved url into the form only compared, never written out.
+// Turns a resolved url into the form only compared, never written out. A url the resolve refused,
+// such as a `mailto:` link, reaches it too, and is returned unchanged.
 export type MatchUrlFn = (url: string) => string
 
-// Turns a resolved url into the form written to the output. An undefined or blank answer drops
-// the url.
+// Turns a resolved url into the form written to the output. A url the resolve refused reaches it
+// too, and is returned unchanged. An undefined or blank answer drops the url.
 export type CleanUrlFn = (url: string) => string | undefined
 
 // The caller hook a throw or a rejection came from.
@@ -47,8 +48,8 @@ export type UrlHookThrowFn = (error: unknown, info: UrlHookThrowInfo) => void
 export type UrlHooks = {
   repairUrlFn?: RepairUrlFn // Default: repairUrl
   resolveUrlFn?: ResolveUrlFn // Default: resolveUrl
-  matchUrlFn?: MatchUrlFn // Default: the url as it arrived
-  cleanUrlFn?: CleanUrlFn // Default: the url as it arrived
+  matchUrlFn?: MatchUrlFn // Default: cleanUrlFn, or the resolved url without one
+  cleanUrlFn?: CleanUrlFn // Default: the resolved url
   // With it a throw is reported and counts as answering the input. Without it a sync throw
   // reaches the caller, and so does a hook that returns a promise.
   onThrow?: UrlHookThrowFn
@@ -58,24 +59,31 @@ export type UrlHooks = {
 export type UrlInput<TUrl extends string, TStage extends string> =
   TUrl extends UrlStage<string> ? (TUrl extends UrlStage<TStage> ? TUrl : never) : TUrl
 
-// Each member takes a plain string or the brand it reads and refuses any other brand, so a url a
-// hook already answered with never reaches repair again.
+// The stages a composed hook reads.
+type UrlInputStage = 'raw' | 'repaired' | 'resolved' | 'built'
+
+// Each member takes the url as read and runs the steps before it, so a url of any stage but a
+// matched one can be handed in, and a second run changes nothing. A compare key is no url.
 export type ComposedUrlHooks = {
   repairUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, 'raw'>,
+    url: TUrl & UrlInput<TUrl, UrlInputStage>,
     baseUrl?: string,
   ) => RepairedUrl
+  // Repaired, then resolved. Undefined for anything but an http(s) url.
   resolveUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, 'repaired'>,
+    url: TUrl & UrlInput<TUrl, UrlInputStage>,
     baseUrl?: string,
   ) => ResolvedUrl | undefined
-  repairAndResolveUrl: <TUrl extends string>(
-    url: TUrl & UrlInput<TUrl, 'raw'>,
+  // Repaired, resolved, then matched. A url resolveUrlFn rejected is matched as repaired.
+  matchUrl: <TUrl extends string>(
+    url: TUrl & UrlInput<TUrl, UrlInputStage>,
     baseUrl?: string,
-  ) => ResolvedUrl | undefined
-  // A url resolveUrlFn rejected is still matched, so a repaired url is read too.
-  matchUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved' | 'repaired'>) => MatchedUrl
-  // Any string cleanUrlFn answers with is the caller's, so the answer carries no brand. A blank
-  // answer is undefined, a url dropped from the output.
-  cleanUrl: <TUrl extends string>(url: TUrl & UrlInput<TUrl, 'resolved'>) => string | undefined
+  ) => MatchedUrl
+  // Repaired, resolved, then cleaned. A url resolveUrlFn rejected is cleaned as published. Any
+  // string cleanUrlFn answers with is the caller's, so the answer carries no brand. A blank answer
+  // is undefined, a url dropped from the output.
+  cleanUrl: <TUrl extends string>(
+    url: TUrl & UrlInput<TUrl, UrlInputStage>,
+    baseUrl?: string,
+  ) => string | undefined
 }

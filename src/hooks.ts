@@ -86,11 +86,12 @@ const keepHttpUrl = (url: string | undefined): ResolvedUrl | undefined => {
 }
 
 // The caller's url hooks composed in the one order every feed package runs them: repair the raw
-// string once, resolve it against the base, then drop anything but an absolute http(s) url. A hook
+// string, resolve it against the base, then clean or match it. The resolve refuses anything but an
+// absolute http(s) url, which is then cleaned as published and matched as repaired. Each composed
+// hook takes the url as read and runs the steps before it itself, so no caller can skip one. A hook
 // that throws counts as one that answered its input, so a throwing resolve hands on the repaired
-// url, which the guard keeps when absolute and drops when relative. Any answer a hook returns is
-// used as written, so a blank repair drops the url and a blank match is the caller's. An undefined
-// or blank clean drops the url too, since it names nothing to write.
+// url, which the guard keeps when absolute and drops when relative. A blank repair and an
+// undefined or blank clean drop the url. A blank match is the caller's.
 export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   const {
     repairUrlFn = repairUrl,
@@ -113,7 +114,7 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     return answer as RepairedUrl
   }
 
-  const resolve: ComposedUrlHooks['resolveUrl'] = (url, baseUrl) => {
+  const resolveRepaired = (url: RepairedUrl, baseUrl?: string): ResolvedUrl | undefined => {
     if (isBlankUrl(url)) {
       return
     }
@@ -130,36 +131,33 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
     return keepHttpUrl(answer)
   }
 
-  const repairAndResolveUrl: ComposedUrlHooks['repairAndResolveUrl'] = (url, baseUrl) => {
-    return resolve(repair<string>(url, baseUrl), baseUrl)
+  const resolve: ComposedUrlHooks['resolveUrl'] = (url, baseUrl) => {
+    return resolveRepaired(repair<string>(url, baseUrl), baseUrl)
   }
 
-  const matchUrl: ComposedUrlHooks['matchUrl'] = (url) => {
-    // Without a match hook the url is its own compare key.
-    if (!matchUrlFn) {
-      const unmatched: string = url
-
-      return unmatched as MatchedUrl
+  // Two urls written the same way are one url to the reader, so without a match hook the clean
+  // hook gives the compare key, and without either the url is its own.
+  const callMatchHook = (url: string): string | undefined => {
+    if (matchUrlFn) {
+      return callUrlHook({
+        call: () => matchUrlFn(url),
+        hook: 'matchUrlFn',
+        url,
+        onThrow,
+        thrownAnswer: url,
+        promisedAnswer: url,
+      })
     }
 
-    const answer = callUrlHook({
-      call: () => matchUrlFn(url),
-      hook: 'matchUrlFn',
-      url,
-      onThrow,
-      thrownAnswer: url,
-      promisedAnswer: url,
-    })
-
-    return answer as MatchedUrl
+    return callCleanHook(url)
   }
 
-  const cleanUrl: ComposedUrlHooks['cleanUrl'] = (url) => {
+  const callCleanHook = (url: string): string | undefined => {
     if (!cleanUrlFn) {
       return url
     }
 
-    const answer = callUrlHook({
+    return callUrlHook<string | undefined>({
       call: () => cleanUrlFn(url),
       hook: 'cleanUrlFn',
       url,
@@ -167,8 +165,32 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
       thrownAnswer: url,
       promisedAnswer: url,
     })
+  }
 
-    if (!isNonEmptyString(answer)) {
+  const matchUrl: ComposedUrlHooks['matchUrl'] = (url, baseUrl) => {
+    const repaired = repair<string>(url, baseUrl)
+
+    if (isBlankUrl(repaired)) {
+      return '' as MatchedUrl
+    }
+
+    // A url resolveUrlFn rejected is matched as repaired.
+    const answer = callMatchHook(resolveRepaired(repaired, baseUrl) ?? repaired)
+
+    return (answer ?? '') as MatchedUrl
+  }
+
+  const cleanUrl: ComposedUrlHooks['cleanUrl'] = (url, baseUrl) => {
+    const repaired = repair<string>(url, baseUrl)
+
+    if (isBlankUrl(repaired)) {
+      return
+    }
+
+    // A url resolveUrlFn rejected, such as a `mailto:` link, is cleaned as published.
+    const answer = callCleanHook(resolveRepaired(repaired, baseUrl) ?? url)
+
+    if (!answer || isBlankUrl(answer)) {
       return
     }
 
@@ -178,7 +200,6 @@ export const composeUrlHooks = (hooks: UrlHooks = {}): ComposedUrlHooks => {
   return {
     repairUrl: repair,
     resolveUrl: resolve,
-    repairAndResolveUrl,
     matchUrl,
     cleanUrl,
   }
