@@ -3292,6 +3292,22 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(expected)
   })
 
+  const wwwEmptyPortCases: Array<[string, string]> = [
+    ['www.example.com:', 'https://www.example.com'],
+    ['www.example.com:/feed', 'https://www.example.com/feed'],
+    ['www.example.com:?format=rss', 'https://www.example.com?format=rss'],
+  ]
+
+  it.each(wwwEmptyPortCases)('should drop the empty port of %s', (value, expected) => {
+    expect(addMissingScheme(value)).toBe(expected)
+  })
+
+  it('should leave an app scheme with dots and a path unchanged', () => {
+    const value = 'com.example.app:/callback'
+
+    expect(addMissingScheme(value)).toBe(value)
+  })
+
   describe('scheme-relative URLs', () => {
     const schemeRelativeCases: Array<[string, string]> = [
       ['//example.com/feed', 'https://example.com/feed'],
