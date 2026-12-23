@@ -13,6 +13,7 @@ import type {
   RegistrableDomainOptions,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
+import { encodedInvisible, invisibleClass } from './utils/invisible.js'
 import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'
 import { feedSchemes } from './utils/schemes.js'
 
@@ -908,6 +909,12 @@ export const fixMalformedScheme = (url: string): string => {
 
 const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
+// No host holds an invisible character, so one behind the name or the port was pasted with the
+// link, literal or encoded. The lookbehind starts the match only at the head of a run.
+const invisibleHostTailRegex = /* @__PURE__ */ new RegExp(
+  `(?<!${invisibleClass}|${encodedInvisible})(?:${invisibleClass}|${encodedInvisible})+(?=(?::\\d*)?$)`,
+  'iu',
+)
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
 const trailingHostJunkChars = [
@@ -928,7 +935,8 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   const hostStart = Math.max(authority.indexOf('//') + 2, authority.lastIndexOf('@') + 1)
-  const host = authority.slice(hostStart)
+  const host = authority.slice(hostStart).replace(invisibleHostTailRegex, '')
+  const rest = url.slice(authority.length)
   let hostEnd = host.length
 
   while (hostEnd > 0 && trailingHostJunkChars.includes(host.charAt(hostEnd - 1))) {
@@ -945,10 +953,10 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   // A repair that leaves the host ending in a dot has stripped it back to a label that was cut off,
-  // as in `www.example..` or `example.com.)`, so the url stays as written. A final dot the publisher
-  // wrote needs no repair and comes back the same way.
+  // as in `www.example..` or `example.com.)`, so the host stays as written but for an invisible
+  // tail. A final dot the publisher wrote comes back the same way.
   if (fixedHost.endsWith('.')) {
-    return url
+    return `${url.slice(0, hostStart)}${host}${rest}`
   }
 
   // A comma opening the host can be a decoded `%2C` whose `C` was the host's first letter, so
@@ -957,7 +965,7 @@ export const fixMalformedHost = (url: string): string => {
     return url
   }
 
-  return `${url.slice(0, hostStart)}${fixedHost}${url.slice(authority.length)}`
+  return `${url.slice(0, hostStart)}${fixedHost}${rest}`
 }
 
 // A site address a CMS put in front of a link that was already complete. Only the same host twice,
@@ -1143,6 +1151,17 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   const value = trimEdgeSpace(pair.slice(equalsIndex + 1), regex)
 
   return `${pair.slice(0, equalsIndex + 1)}${value}`
+}
+
+const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  'iu',
+)
+
+// The url without the invisible characters in front of its scheme, literal or encoded, as in
+// `%20https://example.com`. No site names a folder that way, so they were pasted with the url.
+export const trimUrlStart = (url: string): string => {
+  return url.replace(invisibleLeadRegex, '')
 }
 
 // The url with whitespace stripped from both ends of every path segment, query value and fragment
@@ -1361,6 +1380,12 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   let repairedUrl = stripBlankEdges(url)
 
   repairedUrl = decodeReferences(repairedUrl)
+  repairedUrl = trimUrlStart(repairedUrl)
+
+  // INFO: An invisible character at the end of a path, as in `/about%20`, stays. On a link to another
+  // site it is nearly always a paste mistake, but a site also publishes its own pages under such
+  // names, and those answer 404 without it. Nothing here tells the two apart.
+  // repairedUrl = repairedUrl.replace(new RegExp(`(?:${encodedInvisible})+$`, 'i'), '')
 
   // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {
