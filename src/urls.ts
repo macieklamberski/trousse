@@ -1164,45 +1164,6 @@ export const trimUrlStart = (url: string): string => {
   return url.replace(invisibleLeadRegex, '')
 }
 
-// A letter escaped twice, as in `citt%C3%83%C2%A0` for `città`, ends in what reads as a blank. The
-// first byte says how many follow it, so `caf%C3%A9%C2%A0` is a letter and a blank.
-const escapedByte = '%c2%[89ab][0-9a-f]'
-const twiceEscapedLead = `%c3%(?:8[2-9a-f]|9[0-9a-f]|a[0-9a-f]${escapedByte}|b[0-4](?:${escapedByte}){2})`
-
-// A zero-width non-joiner is part of a Persian name and an ideographic space part of a Japanese
-// one, so either stays at the end.
-const trailingInvisible = `(?!%e2%80%8c|%e3%80%80|[\\u200c\\u3000]|(?<=${twiceEscapedLead})%c2)(?:${invisibleClass}|${encodedInvisible})`
-
-// The lookbehind starts the match only at the head of a run, so a long run is read once.
-const invisibleTailRegex = /* @__PURE__ */ new RegExp(
-  `(?<!${trailingInvisible})(?:${trailingInvisible})+$`,
-  'iu',
-)
-
-// A link in a post without the invisible characters its path ends with, literal or encoded, as in
-// `/about%20`. A site can publish its own pages under such a name, so only a link to another site
-// than `baseUrl` loses them.
-export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => {
-  if (url.includes('?') || url.includes('#')) {
-    return url
-  }
-
-  const trimmedUrl = url.replace(invisibleTailRegex, '')
-
-  if (trimmedUrl === url) {
-    return url
-  }
-
-  const base = parseHttpUrl(baseUrl)
-  const link = parseHttpUrl(trimmedUrl, base)
-
-  if (!base || !link || stripWww(link.hostname) === stripWww(base.hostname)) {
-    return url
-  }
-
-  return trimmedUrl
-}
-
 // The url with whitespace stripped from both ends of every path segment, query value and fragment
 // pair value, as in `user_id=123@N03 &tags=`, `/photos/name%20/` or `#t=30%20`. A `+` in a fragment
 // is a literal plus, so it stays. Names and the host stay as written.
@@ -1420,6 +1381,11 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = decodeReferences(repairedUrl)
   repairedUrl = trimUrlStart(repairedUrl)
+
+  // INFO: An invisible character at the end of a path, as in `/about%20`, stays. On a link to another
+  // site it is nearly always a paste mistake, but a site also publishes its own pages under such
+  // names, and those answer 404 without it. Nothing here tells the two apart.
+  // repairedUrl = repairedUrl.replace(new RegExp(`(?:${encodedInvisible})+$`, 'i'), '')
 
   // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {

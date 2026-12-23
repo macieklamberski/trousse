@@ -178,7 +178,6 @@ export {
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
-  trimUrlEnd,
   trimUrlStart,
   trimUrlValues,
   upgradeScheme,
