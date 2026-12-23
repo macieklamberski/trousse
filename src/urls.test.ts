@@ -2606,6 +2606,92 @@ describe('fixMalformedHost', () => {
     expect(fixMalformedHost(value)).toBe(value)
   })
 
+  it('should drop an encoded space behind a host that ends the url', () => {
+    const value = 'https://www.example.com%20'
+    const expected = 'https://www.example.com'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded no-break space behind a host', () => {
+    const value = 'http://Example.com%C2%A0'
+    const expected = 'http://Example.com'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a run of encoded characters behind a host', () => {
+    const value = 'https://example.com%20%E2%80%8B/a'
+    const expected = 'https://example.com/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space between a host and its port', () => {
+    const value = 'https://example.com%20:8080/a'
+    const expected = 'https://example.com:8080/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space behind a port', () => {
+    const value = 'https://example.com:8080%20/a'
+    const expected = 'https://example.com:8080/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space between a host and a path', () => {
+    const value = 'https://example.com%20/a%20'
+    const expected = 'https://example.com/a%20'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space between a host and a query', () => {
+    const value = 'https://example.com%20?q=1'
+    const expected = 'https://example.com?q=1'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space between a host and a fragment', () => {
+    const value = 'https://example.com%20#menu'
+    const expected = 'https://example.com#menu'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep an encoded letter inside a host', () => {
+    const value = 'https://m%C3%BCnchen.example/a'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep an encoded letter at the end of a host', () => {
+    const value = 'https://example.caf%C3%A9/a'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep an encoded space in a username', () => {
+    const value = 'https://user%20:secret@example.com/a'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should keep a host cut in two by an encoded space', () => {
+    const value = 'https://exa%20mple.com/a'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
+  it('should read a long run of encoded spaces inside a host once', () => {
+    const value = `https://example${'%20'.repeat(200_000)}.com/`
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
   it('should drop a leading dot from the host', () => {
     const value = 'http://.example.com/x'
     const expected = 'http://example.com/x'
@@ -3239,7 +3325,6 @@ describe('trimUrlStart', () => {
 })
 
 describe('trimUrlEnd', () => {
-  const linkedFiles: Array<string> = ['mp3', 'mp4', 'jpg', 'pdf', 'PDF']
   const encodedEndings: Array<string> = [
     '%20',
     '%C2%A0',
@@ -3340,17 +3425,10 @@ describe('trimUrlEnd', () => {
     expect(trimUrlEnd(value, baseUrl)).toBe(value)
   })
 
-  it.each(linkedFiles)('should keep the end of a link to a %s file', (extension) => {
-    const value = `https://example.com/talk.${extension}%20`
+  it('should drop the end of a link to a file', () => {
+    const value = 'https://example.com/pdf/2106.09685.pdf%C2%A0'
     const baseUrl = 'https://example.org/post'
-
-    expect(trimUrlEnd(value, baseUrl)).toBe(value)
-  })
-
-  it('should drop the end of a link to a page with an extension', () => {
-    const value = 'https://example.com/about.html%20'
-    const baseUrl = 'https://example.org/post'
-    const expected = 'https://example.com/about.html'
+    const expected = 'https://example.com/pdf/2106.09685.pdf'
 
     expect(trimUrlEnd(value, baseUrl)).toBe(expected)
   })

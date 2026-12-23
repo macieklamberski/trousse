@@ -1,4 +1,3 @@
-import { audioExtensions, documentExtensions, imageExtensions, videoExtensions } from './files.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -910,6 +909,12 @@ export const fixMalformedScheme = (url: string): string => {
 
 const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
+// No host holds an invisible character, so an escaped one behind the name or the port was pasted
+// with the link. The lookbehind starts the match only at the head of a run.
+const invisibleHostTailRegex = /* @__PURE__ */ new RegExp(
+  `(?<!${encodedInvisible})(?:${encodedInvisible})+(?=(?::\\d*)?$)`,
+  'i',
+)
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
 const trailingHostJunkChars = [
@@ -930,7 +935,7 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   const hostStart = Math.max(authority.indexOf('//') + 2, authority.lastIndexOf('@') + 1)
-  const host = authority.slice(hostStart)
+  const host = authority.slice(hostStart).replace(invisibleHostTailRegex, '')
   let hostEnd = host.length
 
   while (hostEnd > 0 && trailingHostJunkChars.includes(host.charAt(hostEnd - 1))) {
@@ -1166,14 +1171,10 @@ const invisibleTailRegex = /* @__PURE__ */ new RegExp(
   `(?<!${trailingInvisible})(?:${trailingInvisible})+$`,
   'i',
 )
-const linkedFileRegex = /* @__PURE__ */ new RegExp(
-  `\\.(?:${[...audioExtensions, ...videoExtensions, ...imageExtensions, ...documentExtensions].join('|')})$`,
-  'i',
-)
 
 // A link in a post without the encoded invisible characters its path ends with, as in `/about%20`.
-// A site can publish its own pages under such a name, and a file can carry one, so only a link to
-// a page of another site than `baseUrl` loses them.
+// A site can publish its own pages under such a name, so only a link to another site than
+// `baseUrl` loses them.
 export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => {
   if (url.includes('?') || url.includes('#')) {
     return url
@@ -1181,7 +1182,7 @@ export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => 
 
   const trimmedUrl = url.replace(invisibleTailRegex, '')
 
-  if (trimmedUrl === url || linkedFileRegex.test(trimmedUrl)) {
+  if (trimmedUrl === url) {
     return url
   }
 
