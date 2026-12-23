@@ -1344,15 +1344,16 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
   return parsed.href
 }
 
-// A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
-// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
-// an ordinary url stays.
 // No site names a folder by an invisible character and a scheme, as in `%20https://example.com`, so
 // what stands in front of the scheme was pasted along with the link.
 const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
   `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
   'iu',
 )
+
+// A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
+// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
+// an ordinary url stays.
 const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
