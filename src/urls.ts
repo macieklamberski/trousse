@@ -909,11 +909,11 @@ export const fixMalformedScheme = (url: string): string => {
 
 const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
-// No host holds an invisible character, so an escaped one behind the name or the port was pasted
-// with the link. The lookbehind starts the match only at the head of a run.
+// No host holds an invisible character, so one behind the name or the port was pasted with the
+// link, literal or encoded. The lookbehind starts the match only at the head of a run.
 const invisibleHostTailRegex = /* @__PURE__ */ new RegExp(
-  `(?<!${encodedInvisible})(?:${encodedInvisible})+(?=(?::\\d*)?$)`,
-  'i',
+  `(?<!${invisibleClass}|${encodedInvisible})(?:${invisibleClass}|${encodedInvisible})+(?=(?::\\d*)?$)`,
+  'iu',
 )
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
@@ -1163,18 +1163,19 @@ export const trimUrlStart = (url: string): string => {
   return url.replace(invisibleLeadRegex, '')
 }
 
-// A zero-width non-joiner is a letter's shape in a Persian name, so one at the end stays.
-const trailingInvisible = `(?!%e2%80%8c)(?:${encodedInvisible})`
+// A zero-width non-joiner is part of a Persian name and an ideographic space part of a Japanese
+// one, so either stays at the end.
+const trailingInvisible = `(?!%e2%80%8c|%e3%80%80|[\\u200c\\u3000])(?:${invisibleClass}|${encodedInvisible})`
 
 // The lookbehind starts the match only at the head of a run, so a long run is read once.
 const invisibleTailRegex = /* @__PURE__ */ new RegExp(
   `(?<!${trailingInvisible})(?:${trailingInvisible})+$`,
-  'i',
+  'iu',
 )
 
-// A link in a post without the encoded invisible characters its path ends with, as in `/about%20`.
-// A site can publish its own pages under such a name, so only a link to another site than
-// `baseUrl` loses them.
+// A link in a post without the invisible characters its path ends with, literal or encoded, as in
+// `/about%20`. A site can publish its own pages under such a name, so only a link to another site
+// than `baseUrl` loses them.
 export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => {
   if (url.includes('?') || url.includes('#')) {
     return url
@@ -1187,7 +1188,7 @@ export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => 
   }
 
   const base = parseHttpUrl(baseUrl)
-  const link = parseHttpUrl(url, base)
+  const link = parseHttpUrl(trimmedUrl, base)
 
   if (!base || !link || stripWww(link.hostname) === stripWww(base.hostname)) {
     return url

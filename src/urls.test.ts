@@ -2627,6 +2627,13 @@ describe('fixMalformedHost', () => {
     expect(fixMalformedHost(value)).toBe(expected)
   })
 
+  it('should drop a direction mark behind a host', () => {
+    const value = 'https://example.com\u200e/a'
+    const expected = 'https://example.com/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
   it('should drop an encoded space between a host and its port', () => {
     const value = 'https://example.com%20:8080/a'
     const expected = 'https://example.com:8080/a'
@@ -3226,10 +3233,15 @@ describe('trimUrlStart', () => {
   const encodedLeads: Array<string> = [
     '%20',
     '%C2%A0',
+    '%C2%AD',
     '%E2%80%8B',
     '%e2%80%8b',
+    '%E2%80%A8',
+    '%E2%80%AF',
+    '%E3%80%80',
     '%EF%BB%BF',
     '%0A',
+    '%1F',
   ]
 
   it.each(encodedLeads)('should drop %s in front of a scheme', (lead) => {
@@ -3249,6 +3261,13 @@ describe('trimUrlStart', () => {
   it('should drop a zero-width space', () => {
     const value = '\u200bhttps://example.com/a'
     const expected = 'https://example.com/a'
+
+    expect(trimUrlStart(value)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a scheme with escaped slashes', () => {
+    const value = '%20https:\\/\\/example.com'
+    const expected = 'https:\\/\\/example.com'
 
     expect(trimUrlStart(value)).toBe(expected)
   })
@@ -3421,6 +3440,52 @@ describe('trimUrlEnd', () => {
   it('should keep the end with a base that is no url', () => {
     const value = 'https://example.com/about%20'
     const baseUrl = 'post'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should drop an encoded line separator at the end', () => {
+    const value = 'https://example.com/live%E2%80%A8%E2%80%A8'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/live'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop a word joiner at the end', () => {
+    const value = 'https://example.com/start/\u2060'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/start/'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop a literal and an encoded character in one run', () => {
+    const value = 'https://example.com/start%20\u200b'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/start'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space behind a bare host', () => {
+    const value = 'https://example.com%20'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep a zero-width non-joiner at the end', () => {
+    const value = 'https://example.com/wiki/name\u200c'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep an ideographic space at the end', () => {
+    const value = 'https://example.com/wiki/name\u3000'
+    const baseUrl = 'https://example.org/post'
 
     expect(trimUrlEnd(value, baseUrl)).toBe(value)
   })
