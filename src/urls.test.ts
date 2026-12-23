@@ -4046,6 +4046,51 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should drop a site address in front of a url with a query and no path', () => {
+    const value = 'https://example.comhttps://example.com?ref=newsletter'
+    const expected = 'https://example.com?ref=newsletter'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a site address in front of a url with a fragment and no path', () => {
+    const value = 'https://example.comhttp://example.com#comment-1377'
+    const expected = 'http://example.com#comment-1377'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should lowercase the scheme behind a dropped site address', () => {
+    const value = 'https://example.comHTTPS://example.com/a'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a site address with a username in front of a full url', () => {
+    const value = 'http://golf@example.comhttp//golf@example.com'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a host in front of a url whose username is that host', () => {
+    const value = 'http://example.comhttps//example.com:pw@example.org/a'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a repeated host inside a path', () => {
+    const value = 'https://example.org/go/http://example.comhttps://example.com/a'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a repeated host inside a query', () => {
+    const value = 'https://example.org/?url=http://example.comhttps://example.com/a'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a host in front of a url on another host', () => {
     const value = 'http://example.comhttps//example.org/feed'
 

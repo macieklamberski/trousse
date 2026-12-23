@@ -963,7 +963,7 @@ export const fixMalformedHost = (url: string): string => {
 // A site address a CMS put in front of a link that was already complete. Only the same host twice,
 // `www.` aside, has one reading. The dot keeps `http://apphttp/app`, whose host is `apphttp`.
 const repeatedHostRegex =
-  /^(?:https?:)?\/\/(?:www\.)?(?=[^/?#\\]*\.)([^/?#\\@]+)(https?)(?::|%3A)?\/+(?=(?:www\.)?\1(?:[/?#:]|https?(?::|%3A)?\/|$))/i
+  /^(?:https?:)?\/\/(?:www\.)?(?=[^/?#\\]*\.)([^/?#\\@]+)(https?)(?::|%3A)?\/+(?=(?:www\.)?\1(?:(?::\d+)?(?:[/?#]|$)|https?(?::|%3A)?\/))/i
 
 // Turns `http://example.comhttps://example.com/feed` into `https://example.com/feed`.
 const dropRepeatedHost = (url: string): string => {
@@ -1373,7 +1373,6 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
-  // `fixMalformedHost` drops the colon of the second scheme as an empty port.
   repairedUrl = dropRepeatedHost(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
 
