@@ -1254,10 +1254,7 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     const beforeColon = url.slice(0, colonIndex)
     const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
     const hasScheme =
-      !isHostWithPort &&
-      !hostEndRegex.test(beforeColon) &&
-      !escapedHostEndRegex.test(beforeColon) &&
-      !localhostRegex.test(url)
+      !isHostWithPort && !hostEndRegex.test(beforeColon) && !localhostRegex.test(url)
 
     if (hasScheme) {
       return url

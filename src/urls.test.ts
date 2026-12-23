@@ -3512,11 +3512,10 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(expected)
   })
 
-  it('should add scheme to a url escaped behind its host whose path holds a colon', () => {
-    const value = 'example.com%2Fshow%2F10:30.mp3'
-    const expected = 'https://example.com%2Fshow%2F10:30.mp3'
+  it('should leave a relative path with an escaped slash, a colon and an at sign unchanged', () => {
+    const value = 'show%2F10:30@2x.mp3'
 
-    expect(addMissingScheme(value)).toBe(expected)
+    expect(addMissingScheme(value)).toBe(value)
   })
 
   it('should add scheme to a host whose query holds a colon', () => {
