@@ -4195,14 +4195,96 @@ describe('repairUrl', () => {
 
   it('should not read an escaped line break after a one-slash scheme as a folder', () => {
     const value = 'http:/%0A/www.example.org/post'
+    const expected = 'http://%0A/www.example.org/post'
 
-    expect(repairUrl(value, 'https://example.com/feed')).toStartWith('http')
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
   })
+
+  const escapedBlankCases = [
+    ['http:/%C2%A0https//www.example.org/post', 'https://www.example.org/post'],
+    ['http:/%E2%80%8B/www.example.org/post', 'http://%E2%80%8B/www.example.org/post'],
+    ['http:/%E2%81%A0/www.example.org/post', 'http://%E2%81%A0/www.example.org/post'],
+  ]
+
+  it.each(escapedBlankCases)(
+    'should not read an escaped blank after a one-slash scheme as a folder (%s)',
+    (value, expected) => {
+      expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+    },
+  )
 
   it('should not read a zero-width space after a one-slash scheme as a folder', () => {
     const value = 'http:/\u200b/\u200bwww.\u200bexample.\u200borg/post'
+    const expected = 'http://\u200b/\u200bwww.\u200bexample.\u200borg/post'
 
-    expect(repairUrl(value, 'https://example.com/feed')).toStartWith('http')
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read www after a one-slash scheme as the start of the host', () => {
+    const value = 'http:/www/example.org/post'
+    const expected = 'http://www.example.org/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  const repeatedSchemeCases = [
+    ['https:/http/www.example.org/post', 'http://www.example.org/post'],
+    ['http:/https/www.example.org/post', 'https://www.example.org/post'],
+  ]
+
+  it.each(repeatedSchemeCases)(
+    'should read a second scheme after a one-slash scheme as the scheme (%s)',
+    (value, expected) => {
+      expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+    },
+  )
+
+  const wideDotCases = [
+    ['https:/example。org/post', 'https://example。org/post'],
+    ['https:/example．org/post', 'https://example．org/post'],
+    ['https:/example｡org/post', 'https://example｡org/post'],
+  ]
+
+  it.each(wideDotCases)(
+    'should read a name with a full-width dot after a one-slash scheme as the host (%s)',
+    (value, expected) => {
+      expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+    },
+  )
+
+  const folderStartCases = [
+    ['https:/2024/post', '/2024/post'],
+    ['https:/%C3%A9t%C3%A9/post', '/%C3%A9t%C3%A9/post'],
+    ['https:/_blog/post', '/_blog/post'],
+    ['https:/~alice/post', '/~alice/post'],
+    ['https:/-blog/post', '/-blog/post'],
+  ]
+
+  it.each(folderStartCases)(
+    'should read a folder that starts with no letter as a path on the base (%s)',
+    (value, expected) => {
+      expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+    },
+  )
+
+  const folderEndCases = [
+    ['https:/blog', '/blog'],
+    ['https:/blog?p=1', '/blog?p=1'],
+    ['https:/blog#top', '/blog#top'],
+  ]
+
+  it.each(folderEndCases)(
+    'should read a folder with no slash after it as a path (%s)',
+    (value, expected) => {
+      expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+    },
+  )
+
+  it('should read a folder after an uppercase one-slash scheme as a path on the base', () => {
+    const value = 'HTTPS:/blog/post'
+    const expected = '/blog/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
   })
 
   it('should read the name of a bare base host after a one-slash scheme as the host', () => {
