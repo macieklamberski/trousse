@@ -1315,10 +1315,10 @@ const controlCharRegex = /\p{Cc}/gu
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 
 // One slash after the scheme, then a folder, as in `https:/blog/post`, or a query, as in `http:/?p=1`.
-// A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped space
+// A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped blank
 // belong to a broken scheme.
 const folderSchemeRegex =
-  /^https?:(?=\/(?:\?|(?!(?:localhost|www|https?)(?:[/?#]|$)|[htps]{2,7}\/\/|%20|%C2%A0)((?:[^\s/\\?#:.@%。．｡]|%(?!2E))+)(?:[/?#]|$)))/i
+  /^https?:(?=\/(?:\?|(?!(?:localhost|www|https?)(?:[/?#]|$)|[htps]{2,7}\/\/|%(?:[02]|C2%A0|E2%8[01]))(?=[\p{L}\p{N}%_~-])((?:[^\s/\\?#:.@%。．｡]|%(?!2E))+)(?:[/?#]|$)))/iu
 
 // Whether a one-slash url names a folder or a query on `baseUrl`, and not a host.
 const isFolderAfterScheme = (url: string, baseUrl: string): boolean => {
