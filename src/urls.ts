@@ -960,6 +960,16 @@ export const fixMalformedHost = (url: string): string => {
   return `${url.slice(0, hostStart)}${fixedHost}${url.slice(authority.length)}`
 }
 
+// A site address a CMS put in front of a link that was already complete. Only the same host twice,
+// `www.` aside, has one reading. The dot keeps `http://apphttp/app`, whose host is `apphttp`.
+const repeatedHostRegex =
+  /^(?:https?:)?\/\/(?:www\.)?(?=[^/?#\\]*\.)([^/?#\\@]+)(https?)(?::|%3A)?\/+(?=(?:www\.)?\1(?:[/?#:]|https?(?::|%3A)?\/|$))/i
+
+// Turns `http://example.comhttps://example.com/feed` into `https://example.com/feed`.
+const dropRepeatedHost = (url: string): string => {
+  return url.replace(repeatedHostRegex, (_match, _host, scheme) => `${scheme.toLowerCase()}://`)
+}
+
 // A url carried inside another one, as a value or bare, holds its own `?` and `&`. The scheme can
 // arrive percent-encoded, as in `?url=https%3A//host/a?b=1`, or be left off, as in `?url=//host/a`.
 // The lookbehind starts a match only at the head of a scheme-char run, so a long run is read once.
@@ -1363,6 +1373,8 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
     repairedUrl = fixMalformedScheme(repairedUrl)
   }
 
+  // `fixMalformedHost` drops the colon of the second scheme as an empty port.
+  repairedUrl = dropRepeatedHost(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
