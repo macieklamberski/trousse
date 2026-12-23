@@ -1342,6 +1342,10 @@ const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#&]*/i
 const controlCharRegex = /\p{Cc}/gu
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
+// A host holds no `/`, `?` or `#`, so an escaped one behind it, as in `https://example.com%2Fa`,
+// was escaped with the rest of the url. In front of an `@` it belongs to a username.
+const encodedTailRegex =
+  /^((?:https?:)?\/\/(?:[^/?#\\]*@)?(?![^/?#\\@]*@)[^/?#\\&%]+)(%(?:2F|3F|23)[^/?#\\&]*)/i
 
 // One slash after the scheme, then a folder, as in `https:/blog/post`, or a query, as in `http:/?p=1`.
 // A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped blank
@@ -1397,6 +1401,9 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')
+  repairedUrl = repairedUrl.replace(encodedTailRegex, (_match, origin, tail) => {
+    return `${origin}${decodeEscapedUrl(tail)}`
+  })
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
 

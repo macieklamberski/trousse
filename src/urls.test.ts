@@ -4869,6 +4869,103 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should decode a url escaped from the slash behind its host', () => {
+    const value = 'https://example.com%2Fshow%2Fep.mp3%3Fa%3Db'
+    const expected = 'https://example.com/show/ep.mp3?a=b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a url escaped behind its host when a base is given', () => {
+    const value = 'https://example.com%2Fshow%2Fep.mp3'
+    const base = 'https://example.org/feed/'
+    const expected = 'https://example.com/show/ep.mp3'
+
+    expect(repairUrl(value, base)).toBe(expected)
+  })
+
+  it('should decode a url escaped from the question mark behind its host', () => {
+    const value = 'https://example.com%3Fid%3D1'
+    const expected = 'https://example.com?id=1'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a url escaped from the hash behind its host', () => {
+    const value = 'https://example.com%23about'
+    const expected = 'https://example.com#about'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a scheme-relative url escaped behind its host', () => {
+    const value = '//example.com%2Fshow%2Fep.mp3'
+    const expected = 'https://example.com/show/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a url escaped behind its port', () => {
+    const value = 'https://example.com:8443%2Ffeed'
+    const expected = 'https://example.com:8443/feed'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a url escaped behind a host with a username', () => {
+    const value = 'https://alice:secret@example.com%2Ffeed'
+    const expected = 'https://alice:secret@example.com/feed'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode one level of a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fa%2523b.mp3'
+    const expected = 'https://example.com/a%23b.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes behind the first raw slash of a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fshow/a%2Fb.mp3'
+    const expected = 'https://example.com/show/a%2Fb.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an escape that is no valid UTF-8 in a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fcaf%E9.mp3'
+    const expected = 'https://example.com/caf%E9.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a stray percent sign in a url escaped behind its host', () => {
+    const value = 'https://example.com%2F100%'
+    const expected = 'https://example.com/100%'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an escaped slash of a username', () => {
+    const value = 'https://alice%2Fb@example.com/feed'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an escaped slash behind a bare host', () => {
+    const value = 'example.com%2Fa'
+    const base = 'https://example.org/feed/'
+
+    expect(repairUrl(value, base)).toBe(value)
+  })
+
+  it('should keep a long run of at signs in front of an escaped slash', () => {
+    const value = `https://${'a@'.repeat(300_000)}%2F`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep the escapes of a raw path behind an escaped scheme', () => {
     const value = 'https%3A%2F%2Fexample.com/a%2Fb.jpg'
     const expected = 'https://example.com/a%2Fb.jpg'
