@@ -1318,13 +1318,13 @@ const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 // A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped space
 // belong to a broken scheme.
 const folderSchemeRegex =
-  /^https?:(?=\/(?:\?|(?!(?:localhost|www|https?)(?:[/?#]|$))((?:[\p{L}\p{M}\p{N}_~-]|%(?!20|2E|C2%A0)[\da-f]{2})+)(?:[/?#]|$)))/iu
+  /^https?:(?=\/(?:\?|(?!(?:localhost|www|https?)(?:[/?#]|$)|[htps]{2,7}\/\/|%20|%C2%A0)((?:[^\s/\\?#:.@%。．｡]|%(?!2E))+)(?:[/?#]|$)))/i
 
 // Whether a one-slash url names a folder or a query on `baseUrl`, and not a host.
 const isFolderAfterScheme = (url: string, baseUrl: string): boolean => {
   const match = folderSchemeRegex.exec(url)
 
-  if (!match || doubledSchemeRegex.test(url)) {
+  if (!match) {
     return false
   }
 

@@ -4179,6 +4179,20 @@ describe('repairUrl', () => {
     expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
   })
 
+  it('should read a folder spelled with the letters of a scheme as a path on the base', () => {
+    const value = 'https:/pt/post'
+    const expected = '/pt/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a folder with an escaped space after a one-slash scheme as a path on the base', () => {
+    const value = 'https:/my%20blog/post'
+    const expected = '/my%20blog/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
   it('should read the name of a bare base host after a one-slash scheme as the host', () => {
     const value = 'http:/nas/feed'
     const expected = 'http://nas/feed'
