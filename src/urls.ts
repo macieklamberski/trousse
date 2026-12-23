@@ -817,7 +817,7 @@ const portRegex = /^\d+(?:[/?#]|$)/
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
-const hostEndRegex = /[/?#]/
+const hostEndRegex = /[/?#]|%(?:2F|3F|23)/i
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1345,7 +1345,7 @@ const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 // A host holds no `/`, `?` or `#`, so an escaped one behind it, as in `https://example.com%2Fa`,
 // was escaped with the rest of the url. In front of an `@` it belongs to a username.
 const encodedTailRegex =
-  /^((?:https?:)?\/\/(?:[^/?#\\]*@)?(?![^/?#\\@]*@)[^/?#\\&%]+)(%(?:2F|3F|23)[^/?#\\&]*)/i
+  /^((?:https?:)?\/\/(?:[^/?#\\%]*@)?(?![^/?#\\@]*@)[^/?#\\&%]+)(%(?:2F|3F|23)[^/?#\\&]*)/i
 
 // One slash after the scheme, then a folder, as in `https:/blog/post`, or a query, as in `http:/?p=1`.
 // A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped blank
@@ -1793,7 +1793,8 @@ const emptyFragmentRegex = /#$/
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
   // repairUrl adds no scheme to `localhost/ns`, and normalizeUrl only folds a url it can parse.
-  const repaired = addMissingScheme(repairUrl(uri)).toLowerCase()
+  // The repair reads a url escaped behind its host only once it has a scheme.
+  const repaired = repairUrl(addMissingScheme(repairUrl(uri))).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,

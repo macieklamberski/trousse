@@ -3499,6 +3499,12 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(value)
   })
 
+  it('should leave a relative path with an escaped slash unchanged', () => {
+    const value = 'show%2Fep.mp3'
+
+    expect(addMissingScheme(value)).toBe(value)
+  })
+
   it('should add scheme to a host whose query holds a colon', () => {
     const value = 'example.com?q=a:b'
     const expected = 'https://example.com?q=a:b'
@@ -4945,6 +4951,47 @@ describe('repairUrl', () => {
     const expected = 'https://example.com/100%'
 
     expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a lowercase escape behind a host', () => {
+    const value = 'https://example.com%2fshow%2fep.mp3'
+    const expected = 'https://example.com/show/ep.mp3'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes of a param added to a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fa%3Fid%3D1&title=R%26B'
+    const expected = 'https://example.com/a?id=1&title=R%26B'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes of a query added to a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fa?title=R%26B'
+    const expected = 'https://example.com/a?title=R%26B'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep the escapes of a fragment added to a url escaped behind its host', () => {
+    const value = 'https://example.com%2Fa#b%2Fc'
+    const expected = 'https://example.com/a#b%2Fc'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a control character of a url escaped behind its host escaped', () => {
+    const value = 'https://example.com%2Fa%00b'
+    const expected = 'https://example.com/a%00b'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a url whose escaped path holds an at sign and a dot', () => {
+    const value = 'https://example.com%2F@alice.smith%2Fpost'
+
+    expect(repairUrl(value)).toBe(value)
   })
 
   it('should keep an escaped slash of a username', () => {
@@ -6420,6 +6467,13 @@ describe('foldUri', () => {
   it('should fold a schemeless localhost uri like its http form', () => {
     const value = 'localhost/ns/'
     const expected = 'localhost/ns'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
+  it('should fold a schemeless uri escaped behind its host like its http form', () => {
+    const value = 'example.com%2Fns'
+    const expected = 'example.com/ns'
 
     expect(foldUri(value)).toBe(expected)
   })
