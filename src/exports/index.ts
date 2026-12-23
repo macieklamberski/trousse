@@ -175,10 +175,10 @@ export {
   repairUrl,
   resolveFeedScheme,
   resolveUrl,
-  stripLinkEndSpace,
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
+  trimLinkEnd,
   trimUrlValues,
   upgradeScheme,
 } from '../urls.js'

@@ -27,6 +27,7 @@ import {
   resolveUrl,
   stripUrlIgnorableChars,
 } from './urls.js'
+import { encodedInvisible, invisibleClass } from './utils/invisible.js'
 import { decodeReferences } from './utils/references.js'
 import { feedSchemes } from './utils/schemes.js'
 
@@ -79,11 +80,6 @@ const callUrlHook = <TAnswer>(options: CallUrlHookOptions<TAnswer>): TAnswer => 
 const printableStartRegex = /^[!-~]/
 // Up to the end of the host or of a scheme, where a `#` can belong to a reference such as `&#58;`.
 const typedHeadRegex = /^[\s.]*(?:\/\/)?(?:[^\s/?#&]|&#?\w+;?)*/
-// Blanks, controls and format characters, such as a zero-width space or a direction mark, which
-// come along with a link copied from a page or a chat.
-const invisibleClass = '[\\s\\p{Cc}\\p{Cf}]'
-const encodedInvisible =
-  '%[01][0-9a-f]|%20|%c2%(?:85|a0|ad)|%e2%80%(?:8[b-f]|a[a-e])|%e2%81%a[0-9a-f]|%ef%bb%bf'
 // What a person leaves in front of a host, in any order: an invisible character, a stray dot, as
 // `./feed` and `../feed` are paths, and a feed scheme with no slashes, as in `feed:example.com`.
 const typedLeadRegex = /* @__PURE__ */ new RegExp(

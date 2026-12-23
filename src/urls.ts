@@ -1,3 +1,4 @@
+import { audioExtensions, documentExtensions, imageExtensions, videoExtensions } from './files.js'
 import { isFunction, isNonEmptyString, isNullish, isString } from './is.js'
 import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
@@ -13,6 +14,7 @@ import type {
   RegistrableDomainOptions,
 } from './types.js'
 import { stripBlankEdges } from './utils/blank.js'
+import { encodedInvisible, invisibleClass } from './utils/invisible.js'
 import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'
 import { feedSchemes } from './utils/schemes.js'
 
@@ -1145,17 +1147,41 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
-// The lookbehind starts the match only at the head of a run, so a long run is read once.
-const pathEndSpaceRegex = /(?<!%20)(?:%20)+$/
+// A zero-width non-joiner is a letter's shape in a Persian name, so one at the end stays.
+const linkEndInvisible = `(?!%e2%80%8c)(?:${encodedInvisible})`
 
-// A link without the encoded spaces its path ends with, as in `/about%20`. A server may hold a page
-// under a name that ends in a space, so this is for a link in a post, never a feed or media url.
-export const stripLinkEndSpace = (url: string): string => {
-  if (url.includes('?') || url.includes('#') || !isHttpUrl(url)) {
+// The lookbehind starts the match only at the head of a run, so a long run is read once.
+const linkEndRegex = /* @__PURE__ */ new RegExp(
+  `(?<!${linkEndInvisible})(?:${linkEndInvisible})+$`,
+  'i',
+)
+const linkedFileRegex = /* @__PURE__ */ new RegExp(
+  `\\.(?:${[...audioExtensions, ...videoExtensions, ...imageExtensions, ...documentExtensions].join('|')})$`,
+  'i',
+)
+
+// A link in a post without the encoded invisible characters its path ends with, as in `/about%20`.
+// A site can publish its own pages under such a name, and a file can carry one, so only a link to
+// a page of another site than `baseUrl` loses them.
+export const trimLinkEnd = (url: string, baseUrl: string | undefined): string => {
+  if (url.includes('?') || url.includes('#')) {
     return url
   }
 
-  return url.replace(pathEndSpaceRegex, '')
+  const trimmedUrl = url.replace(linkEndRegex, '')
+
+  if (trimmedUrl === url || linkedFileRegex.test(trimmedUrl)) {
+    return url
+  }
+
+  const base = parseHttpUrl(baseUrl)
+  const link = parseHttpUrl(url, base)
+
+  if (!base || !link || stripWww(link.hostname) === stripWww(base.hostname)) {
+    return url
+  }
+
+  return trimmedUrl
 }
 
 // The url with whitespace stripped from both ends of every path segment, query value and fragment
@@ -1321,6 +1347,12 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
 // A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
 // and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
 // an ordinary url stays.
+// No site names a folder by an invisible character and a scheme, as in `%20https://example.com`, so
+// what stands in front of the scheme was pasted along with the link.
+const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  'iu',
+)
 const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
@@ -1374,6 +1406,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   let repairedUrl = stripBlankEdges(url)
 
   repairedUrl = decodeReferences(repairedUrl)
+  repairedUrl = repairedUrl.replace(invisibleLeadRegex, '')
 
   // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {

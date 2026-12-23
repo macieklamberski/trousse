@@ -55,10 +55,10 @@ import {
   repairUrl,
   resolveFeedScheme,
   resolveUrl,
-  stripLinkEndSpace,
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
+  trimLinkEnd,
   trimUrlValues,
   upgradeScheme,
 } from './urls.js'
@@ -3135,68 +3135,184 @@ describe('fixEscapedAmpersands', () => {
   })
 })
 
-describe('stripLinkEndSpace', () => {
-  it('should strip an encoded space at the end of a path', () => {
+describe('trimLinkEnd', () => {
+  const linkedFiles: Array<string> = ['mp3', 'mp4', 'jpg', 'pdf', 'PDF']
+  const encodedEndings: Array<string> = [
+    '%20',
+    '%C2%A0',
+    '%E2%80%8B',
+    '%e2%80%8b',
+    '%E2%81%A0',
+    '%EF%BB%BF',
+    '%0A',
+  ]
+
+  it('should drop an encoded space at the end of a link to another site', () => {
     const value = 'https://example.com/50sk%20'
+    const baseUrl = 'https://example.org/post'
     const expected = 'https://example.com/50sk'
 
-    expect(stripLinkEndSpace(value)).toBe(expected)
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
   })
 
-  it('should strip a run of encoded spaces at the end of a path', () => {
-    const value = 'https://example.com/50sk%20%20'
-    const expected = 'https://example.com/50sk'
+  it.each(encodedEndings)('should drop %s at the end of a link to another site', (ending) => {
+    const value = `https://example.com/about${ending}`
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/about'
 
-    expect(stripLinkEndSpace(value)).toBe(expected)
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop a run of different encoded characters', () => {
+    const value = 'https://example.com/about%20%E2%80%8B%C2%A0'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/about'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
   })
 
   it('should keep the slash before an encoded space', () => {
     const value = 'https://example.com/%20'
+    const baseUrl = 'https://example.org/post'
     const expected = 'https://example.com/'
 
-    expect(stripLinkEndSpace(value)).toBe(expected)
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop the end of a scheme-relative link', () => {
+    const value = '//example.com/about%20'
+    const baseUrl = 'https://example.org/post'
+    const expected = '//example.com/about'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop the end of a link to a subdomain of the site', () => {
+    const value = 'https://shop.example.org/about%20'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://shop.example.org/about'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep the end of a link to the same site', () => {
+    const value = 'https://example.org/entry/kitano-hotel-stay01%E2%81%A0'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep the end of a link to the same site with www', () => {
+    const value = 'https://www.example.org/entry/stay%20'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep the end of a link when the site has www', () => {
+    const value = 'https://example.org/entry/stay%20'
+    const baseUrl = 'https://www.example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep the end of a relative link', () => {
+    const value = '/about%20'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep the end without a base', () => {
+    const value = 'https://example.com/about%20'
+    const baseUrl = undefined
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep the end with a base that is no url', () => {
+    const value = 'https://example.com/about%20'
+    const baseUrl = 'post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it.each(linkedFiles)('should keep the end of a link to a %s file', (extension) => {
+    const value = `https://example.com/talk.${extension}%20`
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should drop the end of a link to a page with an extension', () => {
+    const value = 'https://example.com/about.html%20'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/about.html'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep an encoded ideographic space at the end', () => {
+    const value = 'https://example.com/wiki/%E6%9D%B1%E4%BA%AC%E3%80%80'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep an encoded zero-width non-joiner at the end', () => {
+    const value = 'https://example.com/wiki/%D9%86%D8%A7%D9%85%E2%80%8C'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space inside a path', () => {
     const value = 'https://example.com/my%20page'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space at the end of a folder', () => {
     const value = 'https://example.com/my%20/page'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space before a query', () => {
     const value = 'https://example.com/50sk%20?page=2'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space at the end of a query', () => {
     const value = 'https://example.com/search?q=recipe%20'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space at the end of a fragment', () => {
     const value = 'https://example.com/50sk#menu%20'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should keep an encoded space in a url that is not http', () => {
     const value = 'ftp://example.com/file%20'
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 
   it('should read a long run of encoded spaces inside a path once', () => {
     const value = `https://example.com/${'%20'.repeat(200000)}page`
+    const baseUrl = 'https://example.org/post'
 
-    expect(stripLinkEndSpace(value)).toBe(value)
+    expect(trimLinkEnd(value, baseUrl)).toBe(value)
   })
 })
 
@@ -4020,6 +4136,113 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  const encodedLeads: Array<string> = [
+    '%20',
+    '%C2%A0',
+    '%E2%80%8B',
+    '%e2%80%8b',
+    '%EF%BB%BF',
+    '%0A',
+  ]
+
+  it.each(encodedLeads)('should drop %s in front of a scheme', (lead) => {
+    const value = `${lead}https://example.com/a`
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a scheme without a base', () => {
+    const value = '%20https://example.com/a'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a run of different encoded characters in front of a scheme', () => {
+    const value = '%20%E2%80%8B%C2%A0http://example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'http://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop a zero-width space in front of a scheme', () => {
+    const value = '\u200bhttps://example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a scheme with one slash', () => {
+    const value = '%20https:/example.com'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a url escaped whole', () => {
+    const value = '%20https%3A%2F%2Fexample.com%2Fa'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a feed scheme', () => {
+    const value = '%20feed:https://example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space in front of a scheme missing its colon', () => {
+    const value = '%20https//example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep an encoded space in front of a relative path', () => {
+    const value = '%20about/team'
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep an encoded space in front of a name that starts like a scheme', () => {
+    const value = '%20https-guide'
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep an encoded space in front of a script', () => {
+    const value = '%20javascript:void(0)'
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep an encoded space in front of a scheme inside a path', () => {
+    const value = 'archive/%20https://example.com/a'
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should read a long run of encoded spaces in front of a path once', () => {
+    const value = `${'%20'.repeat(200000)}about`
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
   it('should drop a second doubled scheme the first repair uncovers', () => {
     const value = 'http://http://http://example.com/a'
     const expected = 'http://example.com/a'
