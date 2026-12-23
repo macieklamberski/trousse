@@ -953,8 +953,8 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   // A repair that leaves the host ending in a dot has stripped it back to a label that was cut off,
-  // as in `www.example..` or `example.com.)`, so the url stays as written. A final dot the publisher
-  // wrote needs no repair and comes back the same way.
+  // as in `www.example..` or `example.com.)`, so the host stays as written but for an invisible
+  // tail. A final dot the publisher wrote comes back the same way.
   if (fixedHost.endsWith('.')) {
     return `${url.slice(0, hostStart)}${host}${rest}`
   }
