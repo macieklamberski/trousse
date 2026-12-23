@@ -1324,6 +1324,28 @@ const controlCharRegex = /\p{Cc}/gu
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
 
+// One slash after the scheme, then a folder, as in `https:/blog/post`, or a query, as in `http:/?p=1`.
+// A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped blank
+// belong to a broken scheme.
+const folderSchemeRegex =
+  /^https?:(?=\/(?:\?|(?!(?:localhost|www|https?)(?:[/?#]|$)|[htps]{2,7}\/\/|%(?:[02]|C2%A0|E2%8[01]))(?=[\p{L}\p{N}%_~-])((?:[^\s/\\?#:.@%。．｡]|%(?!2E))+)(?:[/?#]|$)))/iu
+
+// Whether a one-slash url names a folder or a query on `baseUrl`, and not a host.
+const isFolderAfterScheme = (url: string, baseUrl: string): boolean => {
+  const match = folderSchemeRegex.exec(url)
+
+  if (!match) {
+    return false
+  }
+
+  // A site on a bare host, such as `http://nas/`, links to itself by that name.
+  if (match[1] && isHostOf(baseUrl, match[1])) {
+    return false
+  }
+
+  return parseHttpUrl(baseUrl) !== undefined
+}
+
 // The url parser reads a backslash as a slash.
 const ownHostRegex = /^[\\/]{2}/
 
@@ -1365,6 +1387,12 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   }
 
   repairedUrl = resolveFeedScheme(repairedUrl)
+
+  // A browser reads `https:/blog/post` on an https page as a path on its host, but takes `blog` for
+  // the host when the two schemes differ. Without the scheme it is a path on the base in both.
+  if (baseUrl && isFolderAfterScheme(repairedUrl, baseUrl)) {
+    repairedUrl = repairedUrl.replace(folderSchemeRegex, '')
+  }
 
   // With a base, a browser reads an href with no colon before its first `/` as a relative path,
   // so `tps//x` and `/http://other.com/x` stay on the base host. Only an exact `http` or `https`
