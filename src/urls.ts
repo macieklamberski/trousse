@@ -1797,8 +1797,7 @@ const emptyFragmentRegex = /#$/
 // is only lowercased and loses an empty `#`.
 export const foldUri = (uri: string): string => {
   // repairUrl adds no scheme to `localhost/ns`, and normalizeUrl only folds a url it can parse.
-  // The repair reads a url escaped behind its host only once it has a scheme.
-  const repaired = repairUrl(addMissingScheme(repairUrl(uri))).toLowerCase()
+  const repaired = addMissingScheme(repairUrl(uri)).toLowerCase()
   const normalized = normalizeUrl(repaired, {
     stripScheme: true,
     stripWww: true,

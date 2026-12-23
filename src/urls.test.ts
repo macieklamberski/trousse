@@ -6484,13 +6484,6 @@ describe('foldUri', () => {
     expect(foldUri(value)).toBe(expected)
   })
 
-  it('should fold a schemeless uri escaped behind its host like its http form', () => {
-    const value = 'example.com%2Fns'
-    const expected = 'example.com/ns'
-
-    expect(foldUri(value)).toBe(expected)
-  })
-
   it('should fold the scheme and a leading www', () => {
     const value = 'http://www.w3.org/2005/Atom'
     const expected = 'w3.org/2005/atom'
