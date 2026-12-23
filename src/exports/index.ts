@@ -178,7 +178,8 @@ export {
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
-  trimLinkEnd,
+  trimUrlEnd,
+  trimUrlStart,
   trimUrlValues,
   upgradeScheme,
 } from '../urls.js'

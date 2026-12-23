@@ -1147,12 +1147,23 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
+const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  'iu',
+)
+
+// The url without the invisible characters in front of its scheme, literal or encoded, as in
+// `%20https://example.com`. No site names a folder that way, so they were pasted with the url.
+export const trimUrlStart = (url: string): string => {
+  return url.replace(invisibleLeadRegex, '')
+}
+
 // A zero-width non-joiner is a letter's shape in a Persian name, so one at the end stays.
-const linkEndInvisible = `(?!%e2%80%8c)(?:${encodedInvisible})`
+const trailingInvisible = `(?!%e2%80%8c)(?:${encodedInvisible})`
 
 // The lookbehind starts the match only at the head of a run, so a long run is read once.
-const linkEndRegex = /* @__PURE__ */ new RegExp(
-  `(?<!${linkEndInvisible})(?:${linkEndInvisible})+$`,
+const invisibleTailRegex = /* @__PURE__ */ new RegExp(
+  `(?<!${trailingInvisible})(?:${trailingInvisible})+$`,
   'i',
 )
 const linkedFileRegex = /* @__PURE__ */ new RegExp(
@@ -1163,12 +1174,12 @@ const linkedFileRegex = /* @__PURE__ */ new RegExp(
 // A link in a post without the encoded invisible characters its path ends with, as in `/about%20`.
 // A site can publish its own pages under such a name, and a file can carry one, so only a link to
 // a page of another site than `baseUrl` loses them.
-export const trimLinkEnd = (url: string, baseUrl: string | undefined): string => {
+export const trimUrlEnd = (url: string, baseUrl: string | undefined): string => {
   if (url.includes('?') || url.includes('#')) {
     return url
   }
 
-  const trimmedUrl = url.replace(linkEndRegex, '')
+  const trimmedUrl = url.replace(invisibleTailRegex, '')
 
   if (trimmedUrl === url || linkedFileRegex.test(trimmedUrl)) {
     return url
@@ -1344,13 +1355,6 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
   return parsed.href
 }
 
-// No site names a folder by an invisible character and a scheme, as in `%20https://example.com`, so
-// what stands in front of the scheme was pasted along with the link.
-const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
-  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
-  'iu',
-)
-
 // A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
 // and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
 // an ordinary url stays.
@@ -1407,7 +1411,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   let repairedUrl = stripBlankEdges(url)
 
   repairedUrl = decodeReferences(repairedUrl)
-  repairedUrl = repairedUrl.replace(invisibleLeadRegex, '')
+  repairedUrl = trimUrlStart(repairedUrl)
 
   // A reference can spell the backslash of a JavaScript escape, and the escape can spell `&`.
   if (escapedSchemeRegex.test(repairedUrl)) {
