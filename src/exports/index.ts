@@ -175,6 +175,7 @@ export {
   repairUrl,
   resolveFeedScheme,
   resolveUrl,
+  stripLinkEndSpace,
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,

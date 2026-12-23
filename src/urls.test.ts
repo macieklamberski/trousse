@@ -55,6 +55,7 @@ import {
   repairUrl,
   resolveFeedScheme,
   resolveUrl,
+  stripLinkEndSpace,
   stripUrlIgnorableChars,
   stripWww,
   toPercentEscape,
@@ -3131,6 +3132,71 @@ describe('fixEscapedAmpersands', () => {
     const expected = 'https://example.com/embed?id=1&autoplay=0'
 
     expect(fixEscapedAmpersands(value)).toBe(expected)
+  })
+})
+
+describe('stripLinkEndSpace', () => {
+  it('should strip an encoded space at the end of a path', () => {
+    const value = 'https://example.com/50sk%20'
+    const expected = 'https://example.com/50sk'
+
+    expect(stripLinkEndSpace(value)).toBe(expected)
+  })
+
+  it('should strip a run of encoded spaces at the end of a path', () => {
+    const value = 'https://example.com/50sk%20%20'
+    const expected = 'https://example.com/50sk'
+
+    expect(stripLinkEndSpace(value)).toBe(expected)
+  })
+
+  it('should keep the slash before an encoded space', () => {
+    const value = 'https://example.com/%20'
+    const expected = 'https://example.com/'
+
+    expect(stripLinkEndSpace(value)).toBe(expected)
+  })
+
+  it('should keep an encoded space inside a path', () => {
+    const value = 'https://example.com/my%20page'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should keep an encoded space at the end of a folder', () => {
+    const value = 'https://example.com/my%20/page'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should keep an encoded space before a query', () => {
+    const value = 'https://example.com/50sk%20?page=2'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should keep an encoded space at the end of a query', () => {
+    const value = 'https://example.com/search?q=recipe%20'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should keep an encoded space at the end of a fragment', () => {
+    const value = 'https://example.com/50sk#menu%20'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should keep an encoded space in a url that is not http', () => {
+    const value = 'ftp://example.com/file%20'
+
+    expect(stripLinkEndSpace(value)).toBe(value)
+  })
+
+  it('should read a long run of encoded spaces inside a path once', () => {
+    const value = `https://example.com/${'%20'.repeat(200000)}page`
+
+    expect(stripLinkEndSpace(value)).toBe(value)
   })
 })
 

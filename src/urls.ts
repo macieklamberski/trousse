@@ -1135,6 +1135,19 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
+// The lookbehind starts the match only at the head of a run, so a long run is read once.
+const pathEndSpaceRegex = /(?<!%20)(?:%20)+$/
+
+// A link without the encoded spaces its path ends with, as in `/about%20`. A server may hold a page
+// under a name that ends in a space, so this is for a link in a post, never a feed or media url.
+export const stripLinkEndSpace = (url: string): string => {
+  if (url.includes('?') || url.includes('#') || !isHttpUrl(url)) {
+    return url
+  }
+
+  return url.replace(pathEndSpaceRegex, '')
+}
+
 // The url with whitespace stripped from both ends of every path segment, query value and fragment
 // pair value, as in `user_id=123@N03 &tags=`, `/photos/name%20/` or `#t=30%20`. A `+` in a fragment
 // is a literal plus, so it stays. Names and the host stay as written.
