@@ -4179,6 +4179,48 @@ describe('repairUrl', () => {
     expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
   })
 
+  it('should read the name of a bare base host after a one-slash scheme as the host', () => {
+    const value = 'http:/nas/feed'
+    const expected = 'http://nas/feed'
+
+    expect(repairUrl(value, 'http://nas/')).toBe(expected)
+  })
+
+  it('should read a second misspelled scheme after a one-slash scheme as the scheme', () => {
+    const value = 'http:/ttps//example.org/post'
+    const expected = 'https://example.org/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read an escaped space after a one-slash scheme as junk before the host', () => {
+    const value = 'http:/%20https//www.example.org/post'
+    const expected = 'https://www.example.org/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a host with an escaped dot after a one-slash scheme as the host', () => {
+    const value = 'https:/example%2Eorg/post'
+    const expected = 'https://example%2Eorg/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a username after a one-slash scheme as part of the host', () => {
+    const value = 'https:/alice@localhost/post'
+    const expected = 'https://alice@localhost/post'
+
+    expect(repairUrl(value, 'https://example.com/feed')).toBe(expected)
+  })
+
+  it('should read a folder after a one-slash scheme as the host with a base that is no url', () => {
+    const value = 'https:/blog/post'
+    const expected = 'https://blog/post'
+
+    expect(repairUrl(value, '/blog/')).toBe(expected)
+  })
+
   it('should read a folder after a one-slash scheme as the host without a base', () => {
     const value = 'https:/blog/post'
     const expected = 'https://blog/post'
