@@ -817,7 +817,8 @@ const portRegex = /^\d+(?:[/?#]|$)/
 const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
-const hostEndRegex = /[/?#]|%(?:2F|3F|23)/i
+const hostEndRegex = /[/?#]/
+const escapedHostEndRegex = /%(?:2F|3F|23)/i
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1253,7 +1254,10 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
     const beforeColon = url.slice(0, colonIndex)
     const isHostWithPort = beforeColon.includes('.') && portRegex.test(url.slice(colonIndex + 1))
     const hasScheme =
-      !isHostWithPort && !hostEndRegex.test(beforeColon) && !localhostRegex.test(url)
+      !isHostWithPort &&
+      !hostEndRegex.test(beforeColon) &&
+      !escapedHostEndRegex.test(beforeColon) &&
+      !localhostRegex.test(url)
 
     if (hasScheme) {
       return url
@@ -1284,7 +1288,10 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   }
 
   // Dot must be in the hostname, not in the path, the query or the fragment.
-  const hasDotInHost = url.split(hostEndRegex, 1)[0].includes('.')
+  // An escaped slash in front of an `@` belongs to a username, not behind the host.
+  const authority = url.split(hostEndRegex, 1)[0]
+  const host = authority.includes('@') ? authority : authority.split(escapedHostEndRegex, 1)[0]
+  const hasDotInHost = host.includes('.')
 
   // Exception: localhost is valid without a dot.
   if (!hasDotInHost && !localhostRegex.test(url)) {

@@ -3505,6 +3505,20 @@ describe('addMissingScheme', () => {
     expect(addMissingScheme(value)).toBe(value)
   })
 
+  it('should add scheme to a url whose username holds an escaped slash', () => {
+    const value = 'alice%2Fb@example.com/feed'
+    const expected = 'https://alice%2Fb@example.com/feed'
+
+    expect(addMissingScheme(value)).toBe(expected)
+  })
+
+  it('should add scheme to a url escaped behind its host whose path holds a colon', () => {
+    const value = 'example.com%2Fshow%2F10:30.mp3'
+    const expected = 'https://example.com%2Fshow%2F10:30.mp3'
+
+    expect(addMissingScheme(value)).toBe(expected)
+  })
+
   it('should add scheme to a host whose query holds a colon', () => {
     const value = 'example.com?q=a:b'
     const expected = 'https://example.com?q=a:b'
