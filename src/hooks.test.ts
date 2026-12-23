@@ -1041,6 +1041,13 @@ describe('composeUrlHooks', () => {
       expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
     })
 
+    it('should add https to a url escaped behind its host', () => {
+      const value = 'example.com%2Fshow%2Fepisode.mp3'
+      const expected = 'https://example.com/show/episode.mp3'
+
+      expect<string | undefined>(resolveTypedUrl(value)).toBe(expected)
+    })
+
     it('should ignore the blank characters around a url', () => {
       const value = ' feed://example.com/rss\n'
       const expected = 'https://example.com/rss'

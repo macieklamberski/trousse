@@ -818,6 +818,7 @@ const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
 const hostEndRegex = /[/?#]/
+const escapedHostEndRegex = /%(?:2F|3F|23)/i
 const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
@@ -1284,7 +1285,10 @@ export const addMissingScheme = (url: string, scheme: 'http' | 'https' = 'https'
   }
 
   // Dot must be in the hostname, not in the path, the query or the fragment.
-  const hasDotInHost = url.split(hostEndRegex, 1)[0].includes('.')
+  // An escaped slash in front of an `@` belongs to a username, not behind the host.
+  const authority = url.split(hostEndRegex, 1)[0]
+  const host = authority.includes('@') ? authority : authority.split(escapedHostEndRegex, 1)[0]
+  const hasDotInHost = host.includes('.')
 
   // Exception: localhost is valid without a dot.
   if (!hasDotInHost && !localhostRegex.test(url)) {
@@ -1342,6 +1346,10 @@ const encodedUrlRegex = /^https?(?:%3A|:)%2F%2F[^/?#&]*/i
 const controlCharRegex = /\p{Cc}/gu
 // With its slashes raw, only the colon was escaped, and an escape further on belongs to the url.
 const encodedColonRegex = /^(https?)%3A(?=\/\/)/i
+// A host holds no `/`, `?` or `#`, so an escaped one behind it, as in `https://example.com%2Fa`,
+// was escaped with the rest of the url. In front of an `@` it belongs to a username.
+const encodedTailRegex =
+  /^((?:https?:)?\/\/(?:[^/?#\\%]*@)?(?![^/?#\\@]*@)[^/?#\\&%]+)(%(?:2F|3F|23)[^/?#\\&]*)/i
 
 // One slash after the scheme, then a folder, as in `https:/blog/post`, or a query, as in `http:/?p=1`.
 // A host has a dot, a port, a username or the name `localhost`, and `www`, `http` and an escaped blank
@@ -1397,6 +1405,9 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')
+  repairedUrl = repairedUrl.replace(encodedTailRegex, (_match, origin, tail) => {
+    return `${origin}${decodeEscapedUrl(tail)}`
+  })
 
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
 
