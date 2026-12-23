@@ -936,6 +936,7 @@ export const fixMalformedHost = (url: string): string => {
 
   const hostStart = Math.max(authority.indexOf('//') + 2, authority.lastIndexOf('@') + 1)
   const host = authority.slice(hostStart).replace(invisibleHostTailRegex, '')
+  const rest = url.slice(authority.length)
   let hostEnd = host.length
 
   while (hostEnd > 0 && trailingHostJunkChars.includes(host.charAt(hostEnd - 1))) {
@@ -955,7 +956,7 @@ export const fixMalformedHost = (url: string): string => {
   // as in `www.example..` or `example.com.)`, so the url stays as written. A final dot the publisher
   // wrote needs no repair and comes back the same way.
   if (fixedHost.endsWith('.')) {
-    return url
+    return `${url.slice(0, hostStart)}${host}${rest}`
   }
 
   // A comma opening the host can be a decoded `%2C` whose `C` was the host's first letter, so
@@ -964,7 +965,7 @@ export const fixMalformedHost = (url: string): string => {
     return url
   }
 
-  return `${url.slice(0, hostStart)}${fixedHost}${url.slice(authority.length)}`
+  return `${url.slice(0, hostStart)}${fixedHost}${rest}`
 }
 
 // A site address a CMS put in front of a link that was already complete. Only the same host twice,
@@ -1163,9 +1164,14 @@ export const trimUrlStart = (url: string): string => {
   return url.replace(invisibleLeadRegex, '')
 }
 
+// A letter escaped twice, as in `citt%C3%83%C2%A0` for `città`, ends in what reads as a blank. The
+// first byte says how many follow it, so `caf%C3%A9%C2%A0` is a letter and a blank.
+const escapedByte = '%c2%[89ab][0-9a-f]'
+const twiceEscapedLead = `%c3%(?:8[2-9a-f]|9[0-9a-f]|a[0-9a-f]${escapedByte}|b[0-4](?:${escapedByte}){2})`
+
 // A zero-width non-joiner is part of a Persian name and an ideographic space part of a Japanese
 // one, so either stays at the end.
-const trailingInvisible = `(?!%e2%80%8c|%e3%80%80|[\\u200c\\u3000])(?:${invisibleClass}|${encodedInvisible})`
+const trailingInvisible = `(?!%e2%80%8c|%e3%80%80|[\\u200c\\u3000]|(?<=${twiceEscapedLead})%c2)(?:${invisibleClass}|${encodedInvisible})`
 
 // The lookbehind starts the match only at the head of a run, so a long run is read once.
 const invisibleTailRegex = /* @__PURE__ */ new RegExp(

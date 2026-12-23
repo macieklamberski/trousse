@@ -2634,6 +2634,19 @@ describe('fixMalformedHost', () => {
     expect(fixMalformedHost(value)).toBe(expected)
   })
 
+  it('should drop an encoded space behind a host with a final dot', () => {
+    const value = 'https://example.com.%20/a'
+    const expected = 'https://example.com./a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should keep a host made only of an encoded space', () => {
+    const value = 'https://%20/a'
+
+    expect(fixMalformedHost(value)).toBe(value)
+  })
+
   it('should drop an encoded space between a host and its port', () => {
     const value = 'https://example.com%20:8080/a'
     const expected = 'https://example.com:8080/a'
@@ -3242,6 +3255,11 @@ describe('trimUrlStart', () => {
     '%EF%BB%BF',
     '%0A',
     '%1F',
+    '%7F',
+    '%C2%85',
+    '%D8%9C',
+    '%E1%9A%80',
+    '%E1%A0%8E',
   ]
 
   it.each(encodedLeads)('should drop %s in front of a scheme', (lead) => {
@@ -3265,9 +3283,9 @@ describe('trimUrlStart', () => {
     expect(trimUrlStart(value)).toBe(expected)
   })
 
-  it('should drop an encoded space in front of a scheme with escaped slashes', () => {
-    const value = '%20https:\\/\\/example.com'
-    const expected = 'https:\\/\\/example.com'
+  it('should drop an encoded space in front of a scheme with an escaped colon', () => {
+    const value = '%20https\\://example.com'
+    const expected = 'https\\://example.com'
 
     expect(trimUrlStart(value)).toBe(expected)
   })
@@ -3488,6 +3506,43 @@ describe('trimUrlEnd', () => {
     const baseUrl = 'https://example.org/post'
 
     expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep a two-byte letter escaped twice', () => {
+    const value = 'https://example.com/citt%C3%83%C2%A0'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep a three-byte letter escaped twice', () => {
+    const value = 'https://example.com/wiki/%C3%A3%C2%81%C2%82'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep a four-byte character escaped twice', () => {
+    const value = 'https://example.com/wiki/%C3%B0%C2%9F%C2%98%C2%80'
+    const baseUrl = 'https://example.org/post'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(value)
+  })
+
+  it('should drop an encoded blank behind an accented letter', () => {
+    const value = 'https://example.com/caf%C3%A9%C2%A0'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/caf%C3%A9'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop an encoded space behind a letter escaped twice', () => {
+    const value = 'https://example.com/citt%C3%83%C2%A0%20'
+    const baseUrl = 'https://example.org/post'
+    const expected = 'https://example.com/citt%C3%83%C2%A0'
+
+    expect(trimUrlEnd(value, baseUrl)).toBe(expected)
   })
 
   it('should drop the end of a link to a file', () => {
