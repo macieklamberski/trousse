@@ -3,15 +3,15 @@ import { isRegion } from './locales.js'
 import { includesAnyOf, isAnyOf, toPatternList } from './matching.js'
 import { setKey } from './objects.js'
 import type { RepairUrlFn, ResolveUrlFn } from './types/hooks.js'
+import type { Nullish } from './types/is.js'
+import type { Pattern } from './types/matching.js'
 import type {
   HostPattern,
   NormalizeOptions,
-  Nullish,
   ParamOptions,
   ParamSource,
-  Pattern,
   RegistrableDomainOptions,
-} from './types.js'
+} from './types/urls.js'
 import { stripBlankEdges } from './utils/blank.js'
 import { encodedInvisible, invisibleClass } from './utils/invisible.js'
 import { decodeReferences, escapedAmpersandRegex } from './utils/references.js'

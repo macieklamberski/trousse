@@ -1,40 +1,3 @@
-// All fields optional, but at least one of them present and non-nullable.
-export type AnyOf<T> = Partial<{ [Key in keyof T]-?: NonNullable<T[Key]> }> &
-  { [Key in keyof T]-?: Pick<{ [InnerKey in keyof T]-?: NonNullable<T[InnerKey]> }, Key> }[keyof T]
-
-// True only for object types that are not arrays, functions, Date or null.
-export type IsPlainObject<T> =
-  T extends Array<unknown>
-    ? false
-    : T extends (...args: Array<unknown>) => unknown
-      ? false
-      : T extends Date
-        ? false
-        : T extends object
-          ? T extends null
-            ? false
-            : true
-          : false
-
-// Strips the named keys at every level, recursing through arrays and plain objects while leaving
-// other values (Date, functions, primitives) untouched.
-export type DeepOmit<T, Keys extends string> =
-  T extends Array<infer Item>
-    ? Array<DeepOmit<Item, Keys>>
-    : IsPlainObject<T> extends true
-      ? Pick<{ [Key in keyof T]: DeepOmit<T[Key], Keys> }, Exclude<keyof T, Keys>>
-      : T
-
-// biome-ignore lint/plugin/useNullishType: This is Nullish.
-export type Nullish<T> = T | null | undefined
-
-export type PartialNullish<T> = { [Key in keyof T]?: Nullish<T[Key]> }
-
-// biome-ignore lint/plugin/useMaybePromiseType: This is MaybePromise.
-export type MaybePromise<T> = T | Promise<T>
-
-export type Pattern = string | RegExp
-
 // A host and its subdomains, optionally narrowed to the paths `path` matches.
 export type HostPattern = {
   host: string | ReadonlyArray<string>
@@ -50,10 +13,6 @@ export type ParamOptions = {
   decodeValues?: boolean // True by default, false keeps each `%XX` and `+` as written
   trimValues?: boolean // True by default, false keeps whitespace around a value
   preserveEmptyValues?: boolean // False by default, true reads an empty value or `?live` as ''
-}
-
-export type LocaleOptions = {
-  underscore?: boolean // False by default, true reads each `_` as `-`, so `fr_FR` checks as `fr-FR`
 }
 
 export type RegistrableDomainOptions = {
@@ -84,16 +43,4 @@ export type NormalizeOptions = {
   lowercaseQuery?: boolean // Lowercase query param names and values, against RFC 3986 §6.2.2.1
   normalizeEncoding?: boolean // Uppercase %XX hex, decode needless escapes, RFC 3986 §6.2.2
   normalizeUnicode?: boolean // NFC on raw input, no-op on a serialized href, RFC 3987 §5.3.2.2
-}
-
-export type WeightedMimeType = {
-  mime: string
-  quality: number // Accept header q value, from 0 to 1
-}
-
-export type TrimPredicate = (value: unknown) => boolean
-
-export type TrimOptions = {
-  keep?: TrimPredicate // Keeps a value when it returns true, after null and undefined are dropped
-  blank?: boolean // Also drops a string that is empty or only whitespace
 }

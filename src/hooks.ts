@@ -17,7 +17,7 @@ import type {
   UrlHookThrowFn,
   UrlInput,
 } from './types/hooks.js'
-import type { Nullish } from './types.js'
+import type { Nullish } from './types/is.js'
 import {
   addMissingScheme,
   isHttpUrl,

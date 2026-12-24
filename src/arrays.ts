@@ -1,5 +1,6 @@
 import { isPresent } from './is.js'
-import type { Nullish, TrimOptions } from './types.js'
+import type { Nullish } from './types/is.js'
+import type { TrimOptions } from './types/objects.js'
 import { createTrimPredicate } from './utils/trim.js'
 
 const isFilled = (value: unknown): boolean => {

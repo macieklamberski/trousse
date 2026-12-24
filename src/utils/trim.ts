@@ -1,5 +1,5 @@
 import { isNonEmptyString, isNullish, isString } from '../is.js'
-import type { TrimOptions, TrimPredicate } from '../types.js'
+import type { TrimOptions, TrimPredicate } from '../types/objects.js'
 
 // Wraps keep so that null and undefined are always dropped, and with blank set, a string
 // isNonEmptyString rejects is dropped too.
