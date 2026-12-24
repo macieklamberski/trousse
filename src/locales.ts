@@ -1,6 +1,6 @@
 import { escapeUTF8 } from 'entities'
 import { isAnyOf } from './matching.js'
-import type { LocaleOptions } from './types.js'
+import type { LocaleOptions } from './types/locales.js'
 
 const placeholderRegex = /\{\{(\w+)\}\}/g
 

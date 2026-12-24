@@ -1,4 +1,4 @@
-import type { WeightedMimeType } from './types.js'
+import type { WeightedMimeType } from './types/mimes.js'
 
 export const feedMimeTypes: Array<WeightedMimeType> = [
   // The type each format's spec names: Atom (RFC 4287), RSS, JSON Feed 1.1, RDF (RFC 3870).

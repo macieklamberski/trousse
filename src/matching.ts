@@ -1,5 +1,6 @@
 import { isNullish, isString } from './is.js'
-import type { Nullish, Pattern } from './types.js'
+import type { Nullish } from './types/is.js'
+import type { Pattern } from './types/matching.js'
 import { stripBlankEdges } from './utils/blank.js'
 
 const whitespaceRegex = /\s+/

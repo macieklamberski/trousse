@@ -1,5 +1,5 @@
 import { isNullish } from './is.js'
-import type { Nullish } from './types.js'
+import type { Nullish } from './types/is.js'
 
 // Mirrors the regex \s character set exactly: ECMAScript WhiteSpace and LineTerminator.
 // See: https://tc39.es/ecma262/#sec-white-space.

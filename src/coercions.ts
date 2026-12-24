@@ -1,5 +1,5 @@
 import { isBoolean, isNonEmptyString, isNullish, isNumber, isString, isValidDate } from './is.js'
-import type { Nullish } from './types.js'
+import type { Nullish } from './types/is.js'
 
 export const coerceString = (value: unknown): string | undefined => {
   if (isString(value)) {

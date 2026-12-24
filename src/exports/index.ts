@@ -100,25 +100,26 @@ export type {
   UrlHookThrowInfo,
   UrlInput,
 } from '../types/hooks.js'
+export type { IsPlainObject, Nullish } from '../types/is.js'
+export type { LocaleOptions } from '../types/locales.js'
+export type { Pattern } from '../types/matching.js'
+export type { WeightedMimeType } from '../types/mimes.js'
 export type {
   AnyOf,
   DeepOmit,
-  HostPattern,
-  IsPlainObject,
-  LocaleOptions,
-  MaybePromise,
-  NormalizeOptions,
-  Nullish,
-  ParamOptions,
-  ParamSource,
   PartialNullish,
-  Pattern,
-  QueryParamPredicate,
-  RegistrableDomainOptions,
   TrimOptions,
   TrimPredicate,
-  WeightedMimeType,
-} from '../types.js'
+} from '../types/objects.js'
+export type { MaybePromise } from '../types/promises.js'
+export type {
+  HostPattern,
+  NormalizeOptions,
+  ParamOptions,
+  ParamSource,
+  QueryParamPredicate,
+  RegistrableDomainOptions,
+} from '../types/urls.js'
 export {
   addMissingScheme,
   collapseSlashRuns,

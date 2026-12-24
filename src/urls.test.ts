@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test'
-import type { HostPattern, NormalizeOptions, ParamOptions } from './types.js'
+import type { HostPattern, NormalizeOptions, ParamOptions } from './types/urls.js'
 import {
   addMissingScheme,
   collapseSlashRuns,

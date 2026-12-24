@@ -1,5 +1,5 @@
 import { isPresent } from './is.js'
-import type { AnyOf, TrimOptions } from './types.js'
+import type { AnyOf, TrimOptions } from './types/objects.js'
 import { createTrimPredicate } from './utils/trim.js'
 
 // Writes the key as an own property. Assigning to `__proto__` sets the prototype instead, which

@@ -1,4 +1,4 @@
-import type { Nullish } from '../types.js'
+import type { Nullish } from './is.js'
 
 declare const urlStage: unique symbol
 
