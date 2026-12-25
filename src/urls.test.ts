@@ -175,6 +175,30 @@ describe('parseUrl', () => {
     expect(parsed?.pathname).toBe(expected)
   })
 
+  it('should parse a long path behind a host with a full-width dot', () => {
+    const value = `https://xn--bcher-kva。example/${'a'.repeat(9000)}`
+    const expected = 'xn--bcher-kva.example'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
+  it('should parse a long path that starts with an escaped legacy character', () => {
+    const value = `/%95%B6/${'ż'.repeat(9000)}`
+    const expected = 'example.com'
+    const parsed = parseUrl(value, 'https://example.com/')
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
+  it('should parse a long path that names an invalid host', () => {
+    const value = `https://example.com/_.invalid/${'a'.repeat(9000)}`
+    const expected = 'example.com'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
   it('should read a host with many combining marks', () => {
     const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
 
@@ -189,6 +213,12 @@ describe('parseUrl', () => {
 
   it('should read a host with many combining marks split by tabs', () => {
     const value = `https://a${'%CC\t%81%CC\t%A3'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should read a host with many combining marks in front of a bad port', () => {
+    const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com:port/`
 
     expect(parseUrl(value)).toBeUndefined()
   })

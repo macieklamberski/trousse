@@ -30,33 +30,41 @@ const maxUnicodeHostLength = 8192
 // See: https://url.spec.whatwg.org/#special-scheme.
 const domainSchemes = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:']
 
-const unicodeRegex = /[^\0-\x7f]|%[c-f][\da-f]/giu
-const droppedByParserRegex = /[\t\n\r]|%[89ab][\da-f]/gi
-const underscoreRegex = /_/g
+// The underscore is valid in a host and not in a scheme, so it never turns a path into a scheme.
+const longHostStandIn = '_.invalid'
 
-// Bun and Node before 24 read a long non-ASCII host in quadratic time, and an ASCII one in linear
-// time. So the host is measured on a copy of the url with `_` for each non-ASCII character.
+const nonAsciiRegex = /[\u0080-\uffff]/
+const escapedCharacterRegex = /%[c-f][\da-f](?:%[89ab][\da-f])*/gi
+const urlPartRegex = /[^/\\?#@:]+/g
+const tabOrNewlineRegex = /[\t\n\r]/g
+
+// Bun and Node before 24 read a long non-ASCII host in quadratic time. So a copy of the url, with
+// a short host in place of each long non-ASCII part, tells whether such a part is the host.
 const hasLongUnicodeHost = (url?: string | URL, base?: string | URL): boolean => {
-  if (!isString(url) || url.length <= maxUnicodeHostLength || url.search(unicodeRegex) === -1) {
+  if (!isString(url) || url.length <= maxUnicodeHostLength) {
     return false
   }
 
-  const masked = url
-    .replace(droppedByParserRegex, '')
-    .replace(underscoreRegex, 'a')
-    .replace(unicodeRegex, '_')
-  const parsed = parseUrl(masked, base)
+  const joined = url.replace(tabOrNewlineRegex, '')
+  const copy = joined.replace(urlPartRegex, (part) => {
+    const decoded = part.replace(escapedCharacterRegex, '\u00e9')
+    const isLong = decoded.length > maxUnicodeHostLength && nonAsciiRegex.test(decoded)
 
-  // A url whose copy does not parse does not parse either.
+    return isLong ? longHostStandIn : part
+  })
+
+  if (copy === joined) {
+    return false
+  }
+
+  const parsed = parseUrl(copy, base)
+
+  // The copy fails only on a part it shares with the url, such as a bad port.
   if (!parsed) {
     return true
   }
 
-  return (
-    parsed.hostname.length > maxUnicodeHostLength &&
-    parsed.hostname.includes('_') &&
-    domainSchemes.includes(parsed.protocol)
-  )
+  return isHostOf(parsed, longHostStandIn) && domainSchemes.includes(parsed.protocol)
 }
 
 // A web address with a non-ASCII host over 8,192 characters answers undefined.
@@ -116,8 +124,6 @@ export const getHostname = (url: string | URL): string | undefined => {
 
   return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
 }
-
-const nonAsciiRegex = /[\u0080-\uffff]/
 
 // A domain pattern is read the way getHostname reads a hostname: trimmed, without the trailing dot
 // of `example.com.`, and in punycode, as URL.hostname holds a Unicode domain like `bücher.de`.
