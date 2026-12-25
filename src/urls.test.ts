@@ -129,6 +129,83 @@ describe('parseUrl', () => {
     expect(parseUrl('/feed.xml')).toBeUndefined()
   })
 
+  it('should parse a non-ASCII host of 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8181)}example.com/feed`
+    const expected = 'https://example.com/feed'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.href).toBe(expected)
+  })
+
+  it('should return undefined for a non-ASCII host over 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8182)}example.com/feed`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should count an escaped character of the host once', () => {
+    const value = `https://${'%C2%AD'.repeat(8181)}example.com/feed`
+    const expected = 'https://example.com/feed'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.href).toBe(expected)
+  })
+
+  it('should parse a long ASCII host in front of a non-ASCII path', () => {
+    const value = `https://${'a_'.repeat(5000)}.example.com/żółw`
+    const expected = '/%C5%BC%C3%B3%C5%82w'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.pathname).toBe(expected)
+  })
+
+  it('should parse a long non-ASCII path', () => {
+    const value = `https://example.com/${'ż'.repeat(9000)}`
+    const expected = 'example.com'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
+  it('should parse a long non-ASCII host of a scheme with no domain names', () => {
+    const value = `podcast://${'ż'.repeat(9000)}/feed`
+    const expected = '/feed'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.pathname).toBe(expected)
+  })
+
+  it('should read a host with many combining marks', () => {
+    const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should read a host with many escaped combining marks', () => {
+    const value = `https://a${'%CC%81%CC%A3'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should read a host with many combining marks split by tabs', () => {
+    const value = `https://a${'%CC\t%81%CC\t%A3'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should read a host with many non-ASCII labels', () => {
+    const value = `https://${'ż.'.repeat(600_000)}example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should read a base with many combining marks in the host', () => {
+    const value = '/feed.xml'
+    const base = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value, base)).toBeUndefined()
+  })
+
   it('should fall back to the constructor when URL.parse is missing', () => {
     const nativeParse = URL.parse
     Object.defineProperty(URL, 'parse', { value: undefined, configurable: true })
@@ -6254,6 +6331,33 @@ describe('normalizeUrl', () => {
       const expected = 'example.com/feed?q=caf%C3%A9'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
+    })
+
+    it('should normalize a path with many combining marks', () => {
+      const value = `https://example.com/a${'\u0301\u0323'.repeat(100_000)}`
+      const options = { normalizeUnicode: true }
+
+      expect(normalizeUrl(value, options)).toBe(
+        `https://example.com/%E1%BA%A1${'%CC%A3'.repeat(99_999)}${'%CC%81'.repeat(100_000)}`,
+      )
+    })
+
+    it('should keep an enclosing mark in its place in a long run of marks', () => {
+      const value = `https://example.com/q${'\u0301\u0323\u20dd'.repeat(20)}`
+      const options = { normalizeUnicode: true }
+
+      expect(normalizeUrl(value, options)).toBe(
+        `https://example.com/q${'%CC%A3%CC%81%E2%83%9D'.repeat(20)}`,
+      )
+    })
+
+    it('should order a long run of marks that decompose into two', () => {
+      const value = `https://example.com/q${'\u0f73'.repeat(40)}`
+      const options = { normalizeUnicode: true }
+
+      expect(normalizeUrl(value, options)).toBe(
+        `https://example.com/q${'%E0%BD%B1'.repeat(40)}${'%E0%BD%B2'.repeat(40)}`,
+      )
     })
 
     it('should skip unicode normalization when normalizeUnicode is false', () => {
