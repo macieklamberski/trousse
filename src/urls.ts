@@ -33,10 +33,10 @@ const domainSchemes = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:']
 // The underscore is valid in a host and not in a scheme, so it never turns a path into a scheme.
 const longHostStandIn = '_.invalid'
 
-const nonAsciiRegex = /[\u0080-\uffff]/
-const escapedCharacterRegex = /%[c-f][\da-f](?:%[89ab][\da-f])*/gi
+const nonAsciiPartRegex = /[\u0080-\uffff]|%[c-f][\da-f]/i
+const wideCharacterRegex = /%[\da-f]{2}(?:%[89ab][\da-f])*|[\ud800-\udbff][\udc00-\udfff]/gi
 const urlPartRegex = /[^/\\?#@:]+/g
-const tabOrNewlineRegex = /[\t\n\r]/g
+const droppedByParserRegex = /(?<![\0-\x20])[\0-\x20]+$|[\t\n\r]/g
 
 // Bun and Node before 24 read a long non-ASCII host in quadratic time. So a copy of the url, with
 // a short host in place of each long non-ASCII part, tells whether such a part is the host.
@@ -45,15 +45,14 @@ const hasLongUnicodeHost = (url?: string | URL, base?: string | URL): boolean =>
     return false
   }
 
-  const joined = url.replace(tabOrNewlineRegex, '')
-  const copy = joined.replace(urlPartRegex, (part) => {
-    const decoded = part.replace(escapedCharacterRegex, '\u00e9')
-    const isLong = decoded.length > maxUnicodeHostLength && nonAsciiRegex.test(decoded)
+  const trimmed = url.replace(droppedByParserRegex, '')
+  const copy = trimmed.replace(urlPartRegex, (part) => {
+    const length = part.replace(wideCharacterRegex, '_').length
 
-    return isLong ? longHostStandIn : part
+    return length > maxUnicodeHostLength && nonAsciiPartRegex.test(part) ? longHostStandIn : part
   })
 
-  if (copy === joined) {
+  if (copy === trimmed) {
     return false
   }
 
@@ -124,6 +123,8 @@ export const getHostname = (url: string | URL): string | undefined => {
 
   return hostname.endsWith('.') ? hostname.slice(0, -1) : hostname
 }
+
+const nonAsciiRegex = /[\u0080-\uffff]/
 
 // A domain pattern is read the way getHostname reads a hostname: trimmed, without the trailing dot
 // of `example.com.`, and in punycode, as URL.hostname holds a Unicode domain like `bücher.de`.

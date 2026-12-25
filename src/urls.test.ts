@@ -151,6 +151,30 @@ describe('parseUrl', () => {
     expect(parsed?.href).toBe(expected)
   })
 
+  it('should count an escaped ASCII character of the host once', () => {
+    const value = `https://${'\u00ad'.repeat(5000)}${'%61'.repeat(1500)}.example.com/feed`
+    const expected = '/feed'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.pathname).toBe(expected)
+  })
+
+  it('should count a surrogate pair of the host once', () => {
+    const value = `https://${'\u{e0100}'.repeat(5000)}example.com/feed`
+    const expected = 'https://example.com/feed'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.href).toBe(expected)
+  })
+
+  it('should parse a non-ASCII host with many spaces behind it', () => {
+    const value = `https://bücher.example${' '.repeat(9000)}`
+    const expected = 'https://xn--bcher-kva.example/'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.href).toBe(expected)
+  })
+
   it('should parse a long ASCII host in front of a non-ASCII path', () => {
     const value = `https://${'a_'.repeat(5000)}.example.com/żółw`
     const expected = '/%C5%BC%C3%B3%C5%82w'
@@ -199,37 +223,43 @@ describe('parseUrl', () => {
     expect(parsed?.hostname).toBe(expected)
   })
 
-  it('should read a host with many combining marks', () => {
+  it('should return undefined for a host with many combining marks', () => {
     const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should read a host with many escaped combining marks', () => {
+  it('should return undefined for a host with many escaped combining marks', () => {
     const value = `https://a${'%CC%81%CC%A3'.repeat(150_000)}.example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should read a host with many combining marks split by tabs', () => {
+  it('should return undefined for a host with many combining marks split by tabs', () => {
     const value = `https://a${'%CC\t%81%CC\t%A3'.repeat(150_000)}.example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should read a host with many combining marks in front of a bad port', () => {
+  it('should return undefined for a host with many combining marks in front of a bad port', () => {
     const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com:port/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should read a host with many non-ASCII labels', () => {
+  it('should return undefined for a host with many non-ASCII labels', () => {
     const value = `https://${'ż.'.repeat(600_000)}example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should read a base with many combining marks in the host', () => {
+  it('should return undefined for a host with many non-ASCII labels and spaces', () => {
+    const value = `https://${'ż. '.repeat(500_000)}example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a base with many combining marks in the host', () => {
     const value = '/feed.xml'
     const base = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
 
