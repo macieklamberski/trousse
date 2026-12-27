@@ -14,19 +14,21 @@ const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
 
-// A name follows the start or a separator, so `max-age` never matches at the end of another name.
-const sharedMaxAgeRegex = /(?:^|[\s,;])s-maxage\s*=\s*"?(\d+)/i
-const maxAgeRegex = /(?:^|[\s,;])max-age\s*=\s*"?(\d+)/i
-const charsetRegex = /(?:^|[\s,;])charset\s*=\s*["']?([^\s,;"']+)/i
+// The names never match at the end of a longer one, such as `x-max-age`.
+const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?(\d+)/i
+const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?(\d+)/i
+// Some servers leave out the separator, as in `text/xmlcharset=gbk`.
+const charsetRegex = /(?<!-)charset=["']?([^\s,;"']+)/i
 
 // Drafts of the RateLimit header named the values `reset` and `remaining`, then `t` and `r`.
 // See: https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/.
 const resetRegex = /(?:^|[\s,;])(?:reset|t)\s*=\s*"?(\d+)/i
 const remainingRegex = /(?:^|[\s,;])(?:remaining|r)\s*=\s*"?(\d+(?:\.\d+)?)/i
 
-// The whole value, so a date that starts with a digit is no number. A header sent twice arrives as
-// `60, 60`, and the first counts.
-const leadingNumberRegex = /^\s*(-?\d+(?:\.\d*)?)s?\s*(?:,|$)/
+// Text after the number is left out, as in `60, 60`, a header sent twice, and `60;w=60`.
+const leadingNumberRegex = /^\s*([+-]?\d+(?:\.\d+)?)/
+// Every date these headers hold names a time. Without one the date parser reads `60;` as a year.
+const timeRegex = /\d:\d/
 
 // The timestamp of September 2001. A smaller number is a delay, not a time.
 const minTimestampSeconds = 1_000_000_000
@@ -64,7 +66,7 @@ const readMaxAge = (value: Nullish<string>, regex: RegExp): number | undefined =
   }
 }
 
-const readDateDelay = (value: Nullish<string>, now: Date): number | undefined => {
+const readDateDelay = (value: string, now: Date): number | undefined => {
   const date = coerceDate(value)
 
   if (date) {
@@ -74,13 +76,13 @@ const readDateDelay = (value: Nullish<string>, now: Date): number | undefined =>
 
 // Hosts send the reset as seconds to wait, a timestamp in seconds or milliseconds, or a date.
 const readReset = (value: Nullish<string>, now: Date): number | undefined => {
-  const number = readNumber(value, leadingNumberRegex)
-
-  if (number === undefined) {
+  if (value && timeRegex.test(value)) {
     return readDateDelay(value, now)
   }
 
-  if (number < 0) {
+  const number = readNumber(value, leadingNumberRegex)
+
+  if (number === undefined || number < 0) {
     return
   }
 
@@ -117,13 +119,15 @@ export const parseRetryAfter = (
   value: Nullish<string>,
   now: Date = new Date(),
 ): number | undefined => {
-  const seconds = readNumber(value, leadingNumberRegex)
-
-  if (seconds === undefined) {
+  if (value && timeRegex.test(value)) {
     return readDateDelay(value, now)
   }
 
-  return Math.max(0, Math.floor(seconds))
+  const seconds = readNumber(value, leadingNumberRegex)
+
+  if (seconds !== undefined) {
+    return Math.max(0, Math.floor(seconds))
+  }
 }
 
 // Seconds a Cache-Control header lets a shared cache keep the response: s-maxage, else max-age.

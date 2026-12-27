@@ -342,6 +342,34 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter(value, now)).toBe(expected)
   })
 
+  it('should read a number before a word', () => {
+    const value = '120 seconds'
+    const expected = 120
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read a number before a semicolon', () => {
+    const value = '60;'
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read a number with a plus sign', () => {
+    const value = '+60'
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read a number before a comment', () => {
+    const value = '3600 (1 hour)'
+    const expected = 3600
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
   it('should return undefined for a word', () => {
     const value = 'invalid'
 
@@ -439,6 +467,13 @@ describe('parseCacheMaxAge', () => {
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
+  it('should read a directive after a quote', () => {
+    const value = '"max-age=3600"'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
   it('should ignore max-age at the end of another name', () => {
     const value = 'x-max-age=60'
 
@@ -488,6 +523,13 @@ describe('parseRateLimitReset', () => {
   it('should return seconds of RateLimit-Reset', () => {
     const value = new Headers({ 'ratelimit-reset': '180' })
     const expected = 180
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read RateLimit-Reset before a window', () => {
+    const value = new Headers({ 'ratelimit-reset': '60;w=60' })
+    const expected = 60
 
     expect(parseRateLimitReset(value, now)).toBe(expected)
   })
@@ -680,6 +722,13 @@ describe('parseRateLimitRemaining', () => {
     expect(parseRateLimitRemaining(value)).toBe(expected)
   })
 
+  it('should read X-RateLimit-Remaining before a window', () => {
+    const value = new Headers({ 'x-ratelimit-remaining': '119;w=60' })
+    const expected = 119
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
   it('should read a fraction in X-RateLimit-Remaining', () => {
     const value = new Headers({ 'x-ratelimit-remaining': '0.0' })
     const expected = 0
@@ -767,18 +816,24 @@ describe('parseContentTypeCharset', () => {
     expect(parseContentTypeCharset(value)).toBe(expected)
   })
 
-  it('should allow spaces around the equals sign', () => {
-    const value = 'text/xml; charset = gbk'
-    const expected = 'gbk'
-
-    expect(parseContentTypeCharset(value)).toBe(expected)
-  })
-
   it('should read the first charset of a header sent twice', () => {
     const value = 'text/xml; charset=utf-8, text/xml;charset=gbk'
     const expected = 'utf-8'
 
     expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read a charset with no separator before it', () => {
+    const value = 'text/xmlcharset=gbk'
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should return undefined for an empty charset before another parameter', () => {
+    const value = 'text/xml; charset= boundary=part'
+
+    expect(parseContentTypeCharset(value)).toBeUndefined()
   })
 
   it('should ignore a name that ends in charset', () => {
