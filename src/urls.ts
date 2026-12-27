@@ -140,7 +140,7 @@ const endsWithDomain = (lowerHostname: string, lowerDomain: string): boolean => 
 }
 
 // A RegExp entry is tested against the whole hostname, as isAnyOf tests it, so anchor it to match
-// whole domains: `/^blogspot\.(?:com|[a-z]{2})$/` for `blogspot.com` and `blogspot.de`.
+// whole domains: `/^example\.(?:com|[a-z]{2})$/` for `example.com` and `example.de`.
 export const isHostOf = (url: string | URL, hosts: Pattern | ReadonlyArray<Pattern>): boolean => {
   const hostname = getHostname(url)
 
@@ -169,8 +169,8 @@ export const isHostOf = (url: string | URL, hosts: Pattern | ReadonlyArray<Patte
   return false
 }
 
-// A RegExp entry is tested against each parent domain of the hostname, so `/^blogspot\.[a-z]{2}$/`
-// matches `alice.blogspot.de` and not `blogspot.de` itself.
+// A RegExp entry is tested against each parent domain of the hostname, so `/^example\.[a-z]{2}$/`
+// matches `alice.example.de` and not `example.de` itself.
 export const isSubdomainOf = (
   url: string | URL,
   domains: Pattern | ReadonlyArray<Pattern>,
@@ -286,7 +286,7 @@ export const isDeadHref = (href: string): boolean => {
 }
 
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
-// `alice.podbean.com`, `a.b` for `a.b.example.com`. A URL of another scheme keeps the case of its
+// `alice.example.com`, `a.b` for `a.b.example.com`. A URL of another scheme keeps the case of its
 // hostname, so it is lowercased here, as `isSubdomainOf` compares. Entries are tried in list order.
 // A RegExp entry that matches several parent domains takes the longest, so
 // `/^(?:blog\.)?example\.com$/` reads `alice` from `alice.blog.example.com`, not `alice.blog`.
@@ -831,7 +831,7 @@ const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
 // A separator between a scheme and the rest carries at least one character that cannot appear in a
-// hostname. A run of dots alone is a label boundary, so the host `tp.media` is not `tp://media`.
+// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not `tp://media`.
 const schemeSeparator = String.raw`\.*[:\s=\\/][:\s=.\\/]*`
 
 // A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
@@ -868,8 +868,9 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 }
 
 // A `,` or `.` after a single slash can be a decoded `%2C` or `%2E`: a `%2F%2F` that lost one `F`
-// takes the first host letter as its second hex digit, so `%2F%2cccam.cc` decodes to `/,ccam.cc`.
-// The host then has two readings, `ccam.cc` and `cccam.cc`, and the url stays as written.
+// takes the first host letter as its second hex digit, so `%2F%2cexample.com` decodes to
+// `/,example.com`. The host then has two readings, `example.com` and `cexample.com`, and the url
+// stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
 // Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
@@ -967,7 +968,7 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   // A comma opening the host can be a decoded `%2C` whose `C` was the host's first letter, so
-  // `,ccam.cc` reads as `ccam.cc` or `cccam.cc`.
+  // `,example.com` reads as `example.com` or `cexample.com`.
   if (!fixedHost || fixedHost.startsWith(',')) {
     return url
   }
@@ -1887,9 +1888,9 @@ export const isIpAddress = (hostname: string): boolean => {
 }
 
 // Expects a URL.hostname. The URL parser accepts any host free of forbidden code points, such as
-// `,ccam.cc`. This passes an IP address or dot-separated labels of 1 to 63 letters, digits, `_`
-// and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts such as
-// `ok-.livejournal.com` use. A single label and a final dot pass.
+// `,example.com`. This passes an IP address or dot-separated labels of 1 to 63 letters, digits, `_`
+// and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts use, as in
+// `ok-.example.com`. A single label and a final dot pass.
 export const isHostname = (host: string): boolean => {
   if (hostnameRegex.test(host)) {
     return true
@@ -1913,8 +1914,8 @@ export const createUrlVariants = (url: string): Array<string> => {
   const isRegisteredName = getRegistrableDomain(parsed) === hostname
   const hasWww = isHostOf(parsed, wwwPrefixRegex)
 
-  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one,
-  // since a platform's wildcard certificate does not cover `www.blog.tumblr.com`.
+  // A subdomain such as `blog.example.com` gets a `www.` form only when the URL is spelled with
+  // one, since a wildcard certificate for `*.example.com` does not cover `www.blog.example.com`.
   if ((isRegisteredName || hasWww) && hostname.includes('.') && !isIpAddress(hostname)) {
     hostnames.push(`www.${hostname}`)
   }
@@ -1946,7 +1947,7 @@ export const createUrlVariants = (url: string): Array<string> => {
 }
 
 // Query spellings a server reads as the same value, each swapped as a whole in either direction.
-// The path keeps its spelling: a path `@` written as `%40` returns 404 or a block page on Medium.
+// The path keeps its spelling: some servers answer 404 for a path `@` written as `%40`.
 const sameQuerySpellings: Array<[string, string]> = [
   ['+', '%20'],
   [':', '%3A'],
@@ -2176,8 +2177,8 @@ const brandSecondLevelRegex = /^[a-z]{2,3}$/
 // Whether one of the brands stands in front of the URL's domain ending, as `example` for
 // `alice.example.com.br`, so a site serving one name under many endings needs no list of them. The
 // ending is the last label, or the last two when a label of two or three letters stands before a
-// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `ard`
-// for `www.ard.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
+// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `abc`
+// for `www.abc.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
 export const isBrandDomainOf = (
   url: string | URL,
   brands: string | ReadonlyArray<string>,
