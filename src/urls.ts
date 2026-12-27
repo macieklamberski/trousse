@@ -1339,7 +1339,8 @@ const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 // Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
 const escapedSeparatorRegex = /(?<![\\¥])[\\¥]+u00(26|3[Dd])/g
 // The url parser ends a host at a backslash, so a decoded `&` there would join the host.
-const escapedAuthorityEndRegex = /^(?:[a-z][a-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]*[\\¥]/i
+const escapedAuthorityEndRegex =
+  /^(?:[a-z][a-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]+[\\¥]+u00(?:26|3[Dd])/i
 
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
@@ -1415,14 +1416,6 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
     return `${origin}${decodeEscapedUrl(tail)}`
   })
 
-  if (!escapedAuthorityEndRegex.test(repairedUrl)) {
-    repairedUrl = repairedUrl.replace(escapedSeparatorRegex, (_, code) => {
-      return code === '26' ? '&' : '='
-    })
-    // An escaped `&` can open a reference, as in `\u0026amp;`.
-    repairedUrl = decodeReferences(repairedUrl)
-  }
-
   const strippedEscapeScheme = strippedEscapeSchemeRegex.exec(repairedUrl)
 
   if (strippedEscapeScheme) {
@@ -1453,6 +1446,15 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = dropRepeatedHost(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
+
+  // Only a repaired scheme shows where the host ends.
+  if (!escapedAuthorityEndRegex.test(repairedUrl)) {
+    repairedUrl = repairedUrl.replace(escapedSeparatorRegex, (_, code) => {
+      return code === '26' ? '&' : '='
+    })
+    // An escaped `&` can open a reference, as in `\u0026amp;`.
+    repairedUrl = decodeReferences(repairedUrl)
+  }
 
   // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
   // written: the caller resolves it against a base or adds the scheme to typed input itself.

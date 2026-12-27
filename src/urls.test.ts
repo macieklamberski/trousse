@@ -4914,6 +4914,26 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(value)
   })
 
+  it('should keep an escape right behind the host when the scheme is repaired', () => {
+    const value = String.raw`feed:https://example.com\u003d@example.org/a`
+    const expected = String.raw`https://example.com\u003d@example.org/a`
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an escaped ampersand in a url with a backslash behind its host', () => {
+    const value = String.raw`https://example.com\a?b=1\u0026c=2`
+    const expected = String.raw`https://example.com\a?b=1&c=2`
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a scheme followed by a long run of backslashes', () => {
+    const value = `ftp:${'\\'.repeat(200_000)}a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a folder named like an escape in upper case', () => {
     const value = String.raw`https://example.com/images\U0026.jpg`
 
