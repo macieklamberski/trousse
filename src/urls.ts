@@ -1329,18 +1329,21 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
 }
 
 // A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
-// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
-// an ordinary url stays.
-const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
+// or `https:\u002F\u002Fexample.com`, at times behind a second scheme. Only a value whose scheme
+// slashes are escaped loses its other backslashes, so one inside an ordinary url stays.
+const escapedSchemeRegex = /^(?:https?:\/\/)?https?\\?:(?:\\\/|\\u002f){2}/i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 
-// A `&` or `=` left as a JSON escape in a url whose slashes are plain, as in `?w=300\u0026h=200`.
+// A character left as a JSON or script escape in a url whose slashes are plain, as in
+// `?w=300\u0026h=200` or `?w=300\x26h=200`. Past 7F a `\xNN` is a byte of an unknown encoding.
 // Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
-const escapedSeparatorRegex = /(?<![\\¥])[\\¥]+u00(26|3[Dd])/g
-// The url parser ends a host at a backslash, so a decoded `&` there would join the host.
+const escapedCharacterRegex = /(?<![\\¥])[\\¥]+(?:u([0-9A-Fa-f]{4})|x([0-7][0-9A-Fa-f]))/g
+// Read again, a decoded `%`, `\` or `¥` would start a new escape and a blank would be trimmed.
+const keptEscapeRegex = /[\p{C}\p{Z}%\\¥]/u
+// The url parser ends a host at a backslash, so a character decoded there would join the host.
 const escapedAuthorityEndRegex =
-  /^(?:[a-z][a-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]+[\\¥]+u00(?:26|3[Dd])/i
+  /^(?:[A-Za-z][A-Za-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]+[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
 
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
@@ -1449,8 +1452,10 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   // Only a repaired scheme shows where the host ends.
   if (!escapedAuthorityEndRegex.test(repairedUrl)) {
-    repairedUrl = repairedUrl.replace(escapedSeparatorRegex, (_, code) => {
-      return code === '26' ? '&' : '='
+    repairedUrl = repairedUrl.replace(escapedCharacterRegex, (match, unit, byte) => {
+      const character = String.fromCharCode(Number.parseInt(unit ?? byte, 16))
+
+      return keptEscapeRegex.test(character) ? match : character
     })
     // An escaped `&` can open a reference, as in `\u0026amp;`.
     repairedUrl = decodeReferences(repairedUrl)
