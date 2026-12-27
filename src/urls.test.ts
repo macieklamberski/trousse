@@ -4972,6 +4972,13 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should decode an escaped letter in a url with lost percent signs and two readings', () => {
+    const value = String.raw`https3A2F2Fexample.com2Fa?q=caf\u00e9`
+    const expected = 'https3A2F2Fexample.com2Fa?q=café'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should keep a script escape right behind the host', () => {
     const value = String.raw`https://example.com\x26a=1`
 
@@ -8171,7 +8178,7 @@ describe('repairUrl then resolveUrl on random strings', () => {
     'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
     'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
     '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
-    ']', '\\', '\\/', '\\u0026', '\\u003d', '¥', '¥u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
     'http://example.com/', '//example.com/', 'http//example.com/',
   ]
 

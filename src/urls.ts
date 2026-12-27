@@ -1348,6 +1348,24 @@ const escapedAuthorityEndRegex =
 const escapedBareHostEndRegex =
   /^[^/?#\\¥.]+\.[^/?#\\¥]*[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
 
+const decodeEscapedCharacters: RepairUrlFn = (url, baseUrl) => {
+  const hasEscapedHostEnd =
+    escapedAuthorityEndRegex.test(url) || (!baseUrl && escapedBareHostEndRegex.test(url))
+
+  if (hasEscapedHostEnd) {
+    return url
+  }
+
+  const decodedUrl = url.replace(escapedCharacterRegex, (match, unit, byte) => {
+    const character = String.fromCharCode(Number.parseInt(unit ?? byte, 16))
+
+    return keptEscapeRegex.test(character) ? match : character
+  })
+
+  // An escaped `&` can open a reference, as in `\u0026amp;`.
+  return decodeReferences(decodedUrl)
+}
+
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
@@ -1429,7 +1447,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
     // With two readings the value is not given a scheme, so no caller reads it as a host.
     if (strippedDelimiterRegex.test(rest)) {
-      return repairedUrl
+      return decodeEscapedCharacters(repairedUrl, baseUrl)
     }
 
     repairedUrl = `${strippedEscapeScheme[1].toLowerCase()}://${rest}`
@@ -1454,19 +1472,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // Only a repaired scheme shows where the host ends.
-  const hasEscapedHostEnd =
-    escapedAuthorityEndRegex.test(repairedUrl) ||
-    (!baseUrl && escapedBareHostEndRegex.test(repairedUrl))
-
-  if (!hasEscapedHostEnd) {
-    repairedUrl = repairedUrl.replace(escapedCharacterRegex, (match, unit, byte) => {
-      const character = String.fromCharCode(Number.parseInt(unit ?? byte, 16))
-
-      return keptEscapeRegex.test(character) ? match : character
-    })
-    // An escaped `&` can open a reference, as in `\u0026amp;`.
-    repairedUrl = decodeReferences(repairedUrl)
-  }
+  repairedUrl = decodeEscapedCharacters(repairedUrl, baseUrl)
 
   // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
   // written: the caller resolves it against a base or adds the scheme to typed input itself.
