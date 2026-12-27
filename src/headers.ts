@@ -5,11 +5,12 @@ import { trimString } from './strings.js'
 import type { HeaderLink } from './types/headers.js'
 import type { Nullish } from './types/is.js'
 
-// A quoted string takes every separator and escaped quote in it, and one left open takes the rest.
+// A quote opens a string only after `=`. The string takes every separator and escaped quote in it,
+// and one left open takes the rest.
 // A target takes no `<`, or a run of them would be scanned again from each comma.
 const linkRegex =
-  /(?:^|,)\s*<(?<target>[^<>]*)>(?<parameters>(?:[^",]+|"(?:[^"\\]+|\\[\s\S])*"?)*)/g
-const parameterRegex = /(?:[^",;]+|"(?:[^"\\]+|\\[\s\S])*"?)+/g
+  /(?:^|,)\s*<(?<target>[^<>]*)>(?<parameters>(?:[^,=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)*)/g
+const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
 
