@@ -1335,6 +1335,10 @@ const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 
+// A `&` or `=` left as a JSON escape in a url whose slashes are plain, as in `?w=300\u0026h=200`.
+// Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
+const escapedSeparatorRegex = /(?<![\\¥])[\\¥]+u00(26|3D)/gi
+
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
 const strippedEscapeSchemeRegex = /^(https?)3A2F2F/i
@@ -1402,6 +1406,12 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
       .replace(escapedPunctuationRegex, '$1')
     repairedUrl = decodeReferences(repairedUrl)
   }
+
+  // An escaped `&` can open a reference, as in `\u0026amp;`.
+  repairedUrl = repairedUrl.replace(escapedSeparatorRegex, (_, code) => {
+    return code === '26' ? '&' : '='
+  })
+  repairedUrl = decodeReferences(repairedUrl)
 
   repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')

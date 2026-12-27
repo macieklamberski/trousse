@@ -4832,6 +4832,104 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should decode an ampersand escaped for JSON in a query', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\u0026h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in a query', () => {
+    const value = String.raw`https://example.com/photo.jpg?w\u003d300`
+    const expected = 'https://example.com/photo.jpg?w=300'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in upper case', () => {
+    const value = String.raw`https://example.com/photo.jpg?w\u003D300`
+    const expected = 'https://example.com/photo.jpg?w=300'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/embed/a1\u0026t=78s`
+    const expected = 'https://example.com/embed/a1&t=78s'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/photo\u003ds320.jpg`
+    const expected = 'https://example.com/photo=s320.jpg'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped twice for JSON', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\\u0026h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a JSON escape whose backslash is a yen sign', () => {
+    const value = 'https://example.com/photo.jpg?w=300¥u0026h=200'
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a reference written behind an ampersand escaped for JSON', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\u0026amp;h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a yen sign in a query', () => {
+    const value = 'https://example.com/items?price=¥500'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a yen sign in a path', () => {
+    const value = 'https://example.com/¥1000/'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a yen sign in front of another code unit', () => {
+    const value = 'https://example.com/a¥u0041'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a code unit of an ampersand with no backslash', () => {
+    const value = 'https://example.com/menu0026.png'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a code unit of an ampersand behind a slash', () => {
+    const value = 'https://example.com/a/u0026'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should repair a long run of backslashes with no escape behind it', () => {
+    const value = `https://example.com/${'\\'.repeat(200_000)}`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should repair a long run of yen signs with no escape behind it', () => {
+    const value = `https://example.com/${'¥'.repeat(200_000)}`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a backslash in a url whose scheme is not escaped', () => {
     const value = String.raw`https://example.com/a\/b`
 
@@ -7878,7 +7976,7 @@ describe('repairUrl then resolveUrl on random strings', () => {
     'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
     'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
     '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
-    ']', '\\', '\\/', '\\u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    ']', '\\', '\\/', '\\u0026', '\\u003d', '¥', '¥u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
     'http://example.com/', '//example.com/', 'http//example.com/',
   ]
 
