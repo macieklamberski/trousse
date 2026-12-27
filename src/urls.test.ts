@@ -4441,6 +4441,49 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(`https://example.com/${'\\'.repeat(200_000)}a`)
   })
 
+  it('should repair a scheme with a semicolon for its colon', () => {
+    const value = 'https;//example.com/a'
+    const baseUrl = 'https://example.org/blog/post'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should repair a scheme with a semicolon for its colon with no base', () => {
+    const value = 'http;//example.com/a'
+    const expected = 'http://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a second scheme in front of one with a semicolon', () => {
+    const value = 'http://https;//example.com/a'
+    const baseUrl = 'https://example.org/blog/post'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should keep a relative path that opens with a semicolon parameter', () => {
+    const value = 'http;v=1/a'
+    const baseUrl = 'https://example.org/blog/post'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should keep a semicolon in a path', () => {
+    const value = 'https://example.com/a;v=1//b'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should repair a scheme behind a long run of semicolons', () => {
+    const value = `https${';'.repeat(200_000)}//example.com/a`
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should drop a second doubled scheme the first repair uncovers', () => {
     const value = 'http://http://http://example.com/a'
     const expected = 'http://example.com/a'
@@ -6980,6 +7023,13 @@ describe('foldUri', () => {
     expect(foldUri(value)).toBe(expected)
   })
 
+  it('should fold a scheme with a semicolon for its colon', () => {
+    const value = 'https;//www.w3.org/2005/Atom'
+    const expected = 'w3.org/2005/atom'
+
+    expect(foldUri(value)).toBe(expected)
+  })
+
   it('should fold an https scheme', () => {
     const value = 'https://www.w3.org/2005/Atom'
     const expected = 'w3.org/2005/atom'
@@ -8374,7 +8424,7 @@ describe('repairUrl then resolveUrl on random strings', () => {
     'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
     'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
     '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
-    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", '"', '\\"', '”', '″', '%22', '%E2%80%9D', 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", '"', '\\"', '”', '″', '%22', '%E2%80%9D', ';', 'mailto:', 'localhost', '10.0.0.1', '(s)',
     'http://example.com/', '//example.com/', 'http//example.com/',
   ]
 
