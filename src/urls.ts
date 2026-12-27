@@ -916,12 +916,29 @@ export const fixMalformedScheme = (url: string): string => {
 
 const authorityRegex = /^(?:[a-z][a-z\d+.-]*:)?\/\/[^/?#\\]*/i
 const doubledDotRegex = /(?<!\.)\.\.(?!\.)/g
-// No host holds an invisible character, so one behind the name or the port was pasted with the
-// link, literal or encoded. The lookbehind starts the match only at the head of a run.
-const invisibleHostTailRegex = /* @__PURE__ */ new RegExp(
-  `(?<!${invisibleClass}|${encodedInvisible})(?:${invisibleClass}|${encodedInvisible})+(?=(?::\\d*)?$)`,
+const hostPortRegex = /:\d*$/
+const invisibleEndRegex = /* @__PURE__ */ new RegExp(
+  `(?:${invisibleClass}|${encodedInvisible})$`,
   'iu',
 )
+
+// The longest escape of an invisible character, `%E2%80%8B`.
+const invisibleEscapeLength = 9
+
+// No host holds an invisible character, so one behind the name or the port was pasted with the
+// link, literal or encoded. One regex over the whole run gives up on a long one in Bun.
+const trimInvisibleHostTail = (host: string): string => {
+  const port = hostPortRegex.exec(host)?.[0] ?? ''
+  let end = host.length - port.length
+  let match: RegExpExecArray | null
+
+  do {
+    match = invisibleEndRegex.exec(host.slice(Math.max(0, end - invisibleEscapeLength), end))
+    end -= match?.[0].length ?? 0
+  } while (match)
+
+  return `${host.slice(0, end)}${port}`
+}
 
 // A host name never ends in one of these: a run of them is punctuation from the text around a link.
 const trailingHostJunkChars = [
@@ -942,7 +959,7 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   const hostStart = Math.max(authority.indexOf('//') + 2, authority.lastIndexOf('@') + 1)
-  const host = authority.slice(hostStart).replace(invisibleHostTailRegex, '')
+  const host = trimInvisibleHostTail(authority.slice(hostStart))
   const rest = url.slice(authority.length)
   let hostEnd = host.length
 
