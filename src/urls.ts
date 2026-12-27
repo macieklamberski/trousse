@@ -738,9 +738,9 @@ const composePairs = (params: Record<string, QueryValue> | undefined): string =>
 }
 
 // Name and value pairs joined into a query ready to append, or an empty string for none. A pair
-// with an empty value is left out, and one valued `true` is written as the name alone. Query readers hand back a decoded value, so a `%` or `+` it
-// holds is escaped again, along with what would end a name, a pair or the query and whitespace. An `@`
-// stays as written.
+// with an empty value is left out, and one valued `true` is written as the name alone. Query
+// readers hand back a decoded value, so a `%` or `+` it holds is escaped again, along with
+// whitespace and what would end a name, a pair or the query. An `@` stays as written.
 export const composeQuery = (params?: Record<string, QueryValue>): string => {
   const pairs = composePairs(params)
 
