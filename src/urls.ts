@@ -1393,8 +1393,6 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // as part of the URL. See: https://url.spec.whatwg.org/#concept-basic-url-parser.
   let repairedUrl = stripBlankEdges(url)
 
-  // The url parser drops a tab or line break anywhere, which can join a split reference, `&\namp;`.
-  repairedUrl = repairedUrl.replace(urlTabOrNewlineRegex, '')
   repairedUrl = decodeReferences(repairedUrl)
   repairedUrl = trimUrlStart(repairedUrl)
 
@@ -1410,6 +1408,11 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
       .replace(escapedPunctuationRegex, '$1')
     repairedUrl = decodeReferences(repairedUrl)
   }
+
+  // The url parser drops a tab or line break anywhere, which can join a split reference, `&\namp;`.
+  // One behind a backslash continues a script string, so it goes with its backslash above.
+  repairedUrl = repairedUrl.replace(urlTabOrNewlineRegex, '')
+  repairedUrl = decodeReferences(repairedUrl)
 
   repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')

@@ -4237,6 +4237,13 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should drop a line break that continues a script string with its backslash', () => {
+    const value = 'https:\\/\\/example.com\\/a\\\nb'
+    const expected = 'https://example.com/ab'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should drop a line break written as a reference', () => {
     const value = 'https://example.com/a&#10;b'
     const expected = 'https://example.com/ab'
