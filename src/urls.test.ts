@@ -129,22 +129,22 @@ describe('parseUrl', () => {
     expect(parseUrl('/feed.xml')).toBeUndefined()
   })
 
-  it('should parse a non-ASCII host of 8,192 characters', () => {
-    const value = `https://${'\u00ad'.repeat(8181)}example.com/feed`
+  it('should parse a non-ASCII origin of 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8173)}example.com/feed`
     const expected = 'https://example.com/feed'
     const parsed = parseUrl(value)
 
     expect(parsed?.href).toBe(expected)
   })
 
-  it('should return undefined for a non-ASCII host over 8,192 characters', () => {
-    const value = `https://${'\u00ad'.repeat(8182)}example.com/feed`
+  it('should return undefined for a non-ASCII origin over 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8174)}example.com/feed`
 
     expect(parseUrl(value)).toBeUndefined()
   })
 
   it('should count an escaped character of the host once', () => {
-    const value = `https://${'%C2%AD'.repeat(8181)}example.com/feed`
+    const value = `https://${'%C2%AD'.repeat(8173)}example.com/feed`
     const expected = 'https://example.com/feed'
     const parsed = parseUrl(value)
 
@@ -269,6 +269,75 @@ describe('parseUrl', () => {
 
   it('should return undefined for a host with many non-ASCII labels and spaces', () => {
     const value = `https://${'ż. '.repeat(500_000)}example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should parse a long non-ASCII path behind a scheme with one slash', () => {
+    const value = `https:/${'ż'.repeat(9000)}`
+    const expected = 'example.com'
+    const parsed = parseUrl(value, 'https://example.com/')
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
+  it('should parse a long non-ASCII host on a base with no domain names', () => {
+    const value = `//${'ż'.repeat(9000)}/feed`
+    const expected = '/feed'
+    const parsed = parseUrl(value, 'podcast://example.com/')
+
+    expect(parsed?.pathname).toBe(expected)
+  })
+
+  it('should parse a long non-ASCII path that holds a colon', () => {
+    const value = `é:${'ż'.repeat(9000)}`
+    const expected = 'example.com'
+    const parsed = parseUrl(value, 'https://example.com/')
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
+  it('should parse a long path behind a scheme that holds a punycode label', () => {
+    const value = `shop.xn--p1ai:8080/${'a'.repeat(9000)}`
+    const expected = 'shop.xn--p1ai:'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.protocol).toBe(expected)
+  })
+
+  it('should return undefined for a host with many combining marks behind three slashes', () => {
+    const value = `///a${'\u0301\u0323'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value, 'https://example.com/')).toBeUndefined()
+  })
+
+  it('should return undefined for a file host with many combining marks', () => {
+    const value = `file://a${'\u0301\u0323'.repeat(150_000)}/feed.xml`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a file host with many combining marks in front of an at sign', () => {
+    const value = `file://a${'\u0301\u0323'.repeat(150_000)}@example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a host with many combining marks behind a bracket', () => {
+    const value = `https://a[:${'\u0301\u0323'.repeat(150_000)}]/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a blob URL with many combining marks in the host', () => {
+    const value = `blob:https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a host with a long punycode label', () => {
+    const label = 'a'.repeat(200_000)
+    const value = `https://xn--${label}-${label}.example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })

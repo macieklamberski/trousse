@@ -24,29 +24,48 @@ const httpSchemes = ['http:', 'https:']
 export const placeholderBaseUrl = 'https://placeholder.invalid'
 
 // Four times the longest non-ASCII host Bun accepts, as four characters can compose into one.
-const maxUnicodeHostLength = 8192
+const maxUnicodeOriginLength = 8192
 
-const droppedByParserRegex = /(?<![\0-\x20])[\0-\x20]+$|[\t\n\r]/g
-const webHostRegex = /^[\0-\x20]*(?:(?:https?|wss?|ftp):[/\\]*|(?:file:)?[/\\]{2})([^/\\?#]*)/i
-const nonAsciiPartRegex = /[\u0080-\uffff]|%[c-f][\da-f]/i
-const wideCharacterRegex = /%[\da-f]{2}(?:%[89ab][\da-f])*|[\ud800-\udbff][\udc00-\udfff]/gi
+const droppedByParserRegex = /[\t\n\r]/g
+const convertedCharacterRegex =
+  /%[\da-f]{2}(?:%[89ab][\da-f]){0,3}|[\ud800-\udbff][\udc00-\udfff]|[\u0080-\uffff]|xn--(?![\w+.-]{0,253}:)/gi
 
-// Bun and Node before 24 read a long non-ASCII host in quadratic time.
-const hasLongUnicodeHost = (url?: string | URL): boolean => {
-  if (!isString(url) || url.length <= maxUnicodeHostLength) {
+// Bun and Node before 24 convert a long international host in quadratic time. A copy of the url
+// with an underscore for each character they would convert has the same parts and parses fast. An
+// underscore is valid in a host and not in a scheme, so it never turns a path into a scheme.
+const hasLongUnicodeHost = (url?: string | URL, base?: string | URL): boolean => {
+  if (!isString(url) || url.length <= maxUnicodeOriginLength) {
     return false
   }
 
-  const authority = webHostRegex.exec(url.replace(droppedByParserRegex, ''))?.[1] ?? ''
-  const host = authority.slice(authority.lastIndexOf('@') + 1).split(':')[0]
+  const cleaned = url.replace(droppedByParserRegex, '')
+  const copy = cleaned.replace(convertedCharacterRegex, '_')
 
+  if (copy === cleaned) {
+    return false
+  }
+
+  const origin = readOrigin(copy, base)
+
+  if (origin === undefined) {
+    return true
+  }
+
+  // A tilde changes the origin only when the origin holds a converted character.
   return (
-    nonAsciiPartRegex.test(host) &&
-    host.replace(wideCharacterRegex, '_').length > maxUnicodeHostLength
+    origin.length > maxUnicodeOriginLength &&
+    origin !== readOrigin(cleaned.replace(convertedCharacterRegex, '~'), base)
   )
 }
 
-// A web address with a non-ASCII host over 8,192 characters answers undefined.
+// A file url has a host and the origin "null". A blob url has the origin of the url inside it.
+const readOrigin = (url: string, base?: string | URL): string | undefined => {
+  const parsed = parseUrl(url, base)
+
+  return parsed?.protocol === 'file:' ? parsed.hostname : parsed?.origin
+}
+
+// A web address with an international host over about 8,000 characters answers undefined.
 export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL | undefined => {
   if (isNullish(value)) {
     return
@@ -56,7 +75,7 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
     return value
   }
 
-  if (hasLongUnicodeHost(base) || hasLongUnicodeHost(value)) {
+  if (hasLongUnicodeHost(base) || hasLongUnicodeHost(value, base)) {
     return
   }
 
