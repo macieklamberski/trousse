@@ -1335,11 +1335,42 @@ export const upgradeScheme = (url: string, scheme: 'http' | 'https' = 'https'): 
 }
 
 // A url copied out of a JavaScript or JSON string keeps its escapes, as in `http:\/\/example.com\/a`
-// and `\u00e9`. Only a value whose scheme slashes are escaped reads that way, so a backslash inside
-// an ordinary url stays.
-const escapedSchemeRegex = /^https?\\?:\\\/\\\//i
+// or `https:\u002F\u002Fexample.com`, at times behind a second scheme. Only a value whose scheme
+// slashes are escaped loses its other backslashes, so one inside an ordinary url stays.
+const escapedSchemeRegex = /^(?:https?:\/\/)?https?\\?:(?:\\\/|\\u002f){2}/i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
+
+// A character left as a JSON or script escape in a url whose slashes are plain, as in
+// `?w=300\u0026h=200` or `?w=300\x26h=200`. Past 7F a `\xNN` is a byte of an unknown encoding.
+// Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
+const escapedCharacterRegex = /(?<![\\¥])[\\¥]+(?:u([0-9A-Fa-f]{4})|x([0-7][0-9A-Fa-f]))/g
+// Read again, a decoded `%`, `\` or `¥` would start a new escape and a blank would be trimmed.
+const keptEscapeRegex = /[\p{C}\p{Z}%\\¥]/u
+// The url parser ends a host at a backslash, so a character decoded there would join the host.
+const escapedAuthorityEndRegex =
+  /^(?:[A-Za-z][A-Za-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]+[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
+// With no base, a bare `example.com` can be a host, since typed input gets its scheme later.
+const escapedBareHostEndRegex =
+  /^[^/?#\\¥.]+\.[^/?#\\¥]*[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
+
+const decodeEscapedCharacters: RepairUrlFn = (url, baseUrl) => {
+  const hasEscapedHostEnd =
+    escapedAuthorityEndRegex.test(url) || (!baseUrl && escapedBareHostEndRegex.test(url))
+
+  if (hasEscapedHostEnd) {
+    return url
+  }
+
+  const decodedUrl = url.replace(escapedCharacterRegex, (match, unit, byte) => {
+    const character = String.fromCharCode(Number.parseInt(unit ?? byte, 16))
+
+    return keptEscapeRegex.test(character) ? match : character
+  })
+
+  // An escaped `&` can open a reference, as in `\u0026amp;`.
+  return decodeReferences(decodedUrl)
+}
 
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
@@ -1427,7 +1458,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
     // With two readings the value is not given a scheme, so no caller reads it as a host.
     if (strippedDelimiterRegex.test(rest)) {
-      return repairedUrl
+      return decodeEscapedCharacters(repairedUrl, baseUrl)
     }
 
     repairedUrl = `${strippedEscapeScheme[1].toLowerCase()}://${rest}`
@@ -1450,6 +1481,9 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = dropRepeatedHost(repairedUrl)
   repairedUrl = fixMalformedHost(repairedUrl)
+
+  // Only a repaired scheme shows where the host ends.
+  repairedUrl = decodeEscapedCharacters(repairedUrl, baseUrl)
 
   // With no base, `example.com/feed` and `feed.xml` have the same shape, so a bare value stays as
   // written: the caller resolves it against a base or adds the scheme to typed input itself.

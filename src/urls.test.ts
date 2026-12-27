@@ -4884,6 +4884,306 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should decode an ampersand escaped for JSON in a query', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\u0026h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in a query', () => {
+    const value = String.raw`https://example.com/photo.jpg?w\u003d300`
+    const expected = 'https://example.com/photo.jpg?w=300'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in upper case', () => {
+    const value = String.raw`https://example.com/photo.jpg?w\u003D300`
+    const expected = 'https://example.com/photo.jpg?w=300'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/embed/a1\u0026t=78s`
+    const expected = 'https://example.com/embed/a1&t=78s'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/photo\u003ds320.jpg`
+    const expected = 'https://example.com/photo=s320.jpg'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped twice for JSON', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\\u0026h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a JSON escape whose backslash is a yen sign', () => {
+    const value = 'https://example.com/photo.jpg?w=300¥u0026h=200'
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a reference written behind an ampersand escaped for JSON', () => {
+    const value = String.raw`https://example.com/photo.jpg?w=300\u0026amp;h=200`
+    const expected = 'https://example.com/photo.jpg?w=300&h=200'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for JSON in a url escaped whole', () => {
+    const value = String.raw`https%3A%2F%2Fexample.com%2Fa%3Fx%3D1\u0026y%3D2`
+    const expected = 'https://example.com/a?x=1&y=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for JSON in a url starting with a slash', () => {
+    const value = String.raw`/a\u0026b=1`
+    const expected = '/a&b=1'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an accented letter escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/recipes/jus-de-p\u00eaches.html`
+    const expected = 'https://example.com/recipes/jus-de-pêches.html'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a letter outside Latin escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/a/S\u0403hapter`
+    const expected = 'https://example.com/a/SЃhapter'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an apostrophe escaped for JSON in a path', () => {
+    const value = String.raw`https://example.com/images/zemel\u0027nyj.png`
+    const expected = "https://example.com/images/zemel'nyj.png"
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for a script', () => {
+    const value = String.raw`https://example.com/maps?f=q\x26hl=en`
+    const expected = 'https://example.com/maps?f=q&hl=en'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an equals sign escaped for a script', () => {
+    const value = String.raw`https://example.com/file?name\x3dad1063838.pdf`
+    const expected = 'https://example.com/file?name=ad1063838.pdf'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a script escape in upper case', () => {
+    const value = String.raw`https://example.com/file?name\x3Dad1063838.pdf`
+    const expected = 'https://example.com/file?name=ad1063838.pdf'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an apostrophe escaped for a script in a path', () => {
+    const value = String.raw`https://example.com/images/schindler\x27s-list.jpg`
+    const expected = "https://example.com/images/schindler's-list.jpg"
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a script escape in a url escaped for JSON', () => {
+    const value = String.raw`https:\/\/example.com\/a?b=1\x26c=2`
+    const expected = 'https://example.com/a?b=1&c=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape a url whose scheme slashes are code units', () => {
+    const value = String.raw`https:\u002f\u002fexample.com\u002fa\u002fb.aspx?c=4\u0026d=1`
+    const expected = 'https://example.com/a/b.aspx?c=4&d=1'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should unescape a url escaped for JSON behind a second scheme', () => {
+    const value = String.raw`http://https:\u002F\u002Fexample.com\u002Fa\u002Fb.m4a`
+    const expected = 'https://example.com/a/b.m4a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an escaped letter in a url with lost percent signs and two readings', () => {
+    const value = String.raw`https3A2F2Fexample.com2Fa?q=caf\u00e9`
+    const expected = 'https3A2F2Fexample.com2Fa?q=café'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a script escape right behind the host', () => {
+    const value = String.raw`https://example.com\x26a=1`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an invisible character escaped for JSON right behind the host', () => {
+    const value = String.raw`https://example.com\u200B/path`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a control character escaped for JSON', () => {
+    const value = String.raw`https://example.com/a\u000D\u000Ab`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a script escape of a control character', () => {
+    const value = String.raw`https://example.com/svg.image?x2\\x11`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a script escape past ASCII', () => {
+    const value = String.raw`https://example.com/search?q=\xA1`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a percent sign escaped for JSON', () => {
+    const value = String.raw`https://example.com/a?b=1\u00253D`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a percent sign escaped for a script', () => {
+    const value = String.raw`https://example.com/a?b=1\x253D`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a backslash escaped for JSON', () => {
+    const value = String.raw`https://example.com/a\u005cu0026b`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a yen sign escaped for JSON', () => {
+    const value = String.raw`https://example.com/a\u00a5u0026b`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a space escaped for JSON', () => {
+    const value = String.raw`https://example.com/a?b=c\u0020d`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an emoji escaped for JSON as a surrogate pair', () => {
+    const value = String.raw`https://example.com/a\ud83d\ude00b`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an ampersand escaped for JSON right behind the host', () => {
+    const value = String.raw`https://example.com\u0026sa=D\u0026ust=1575509827638000`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a letter escaped for JSON right behind a host with no scheme', () => {
+    const value = String.raw`example.com\u0061bc/x`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an equals sign escaped for JSON in front of an at sign', () => {
+    const value = String.raw`https://example.com\u003d@example.org/a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an escape right behind the host when the scheme is repaired', () => {
+    const value = String.raw`feed:https://example.com\u003d@example.org/a`
+    const expected = String.raw`https://example.com\u003d@example.org/a`
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an escaped ampersand in a url with a backslash behind its host', () => {
+    const value = String.raw`https://example.com\a?b=1\u0026c=2`
+    const expected = String.raw`https://example.com\a?b=1&c=2`
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a scheme followed by a long run of backslashes', () => {
+    const value = `ftp:${'\\'.repeat(200_000)}a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a folder named like an escape in upper case', () => {
+    const value = String.raw`https://example.com/images\U0026.jpg`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a yen sign in a query', () => {
+    const value = 'https://example.com/items?price=¥500'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a yen sign in a path', () => {
+    const value = 'https://example.com/¥1000/'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should decode another character behind a yen sign', () => {
+    const value = 'https://example.com/a¥u0041'
+    const expected = 'https://example.com/aA'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a code unit of an ampersand with no backslash', () => {
+    const value = 'https://example.com/menu0026.png'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a code unit of an ampersand behind a slash', () => {
+    const value = 'https://example.com/a/u0026'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should repair a long run of backslashes with no escape behind it', () => {
+    const value = `https://example.com/${'\\'.repeat(200_000)}`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should repair a long run of yen signs with no escape behind it', () => {
+    const value = `https://example.com/${'¥'.repeat(200_000)}`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a backslash in a url whose scheme is not escaped', () => {
     const value = String.raw`https://example.com/a\/b`
 
@@ -7937,7 +8237,7 @@ describe('repairUrl then resolveUrl on random strings', () => {
     'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
     'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
     '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
-    ']', '\\', '\\/', '\\u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", 'mailto:', 'localhost', '10.0.0.1', '(s)',
     'http://example.com/', '//example.com/', 'http//example.com/',
   ]
 
