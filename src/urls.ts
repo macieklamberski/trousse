@@ -1344,6 +1344,9 @@ const keptEscapeRegex = /[\p{C}\p{Z}%\\¥]/u
 // The url parser ends a host at a backslash, so a character decoded there would join the host.
 const escapedAuthorityEndRegex =
   /^(?:[A-Za-z][A-Za-z\d+.-]*:[\\/]*|[\\/]{2,})[^/?#\\¥]+[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
+// With no base, a bare `example.com` can be a host, since typed input gets its scheme later.
+const escapedBareHostEndRegex =
+  /^[^/?#\\¥.]+\.[^/?#\\¥]*[\\¥]+(?:u[0-9A-Fa-f]{4}|x[0-7][0-9A-Fa-f])/
 
 // A url whose percent signs were stripped starts with `https3A2F2F`. A later `2F`, `3F` or `3A`
 // can be a lost `/`, `?` or `:` or part of the host, so only a value without one has one reading.
@@ -1451,7 +1454,11 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   repairedUrl = fixMalformedHost(repairedUrl)
 
   // Only a repaired scheme shows where the host ends.
-  if (!escapedAuthorityEndRegex.test(repairedUrl)) {
+  const hasEscapedHostEnd =
+    escapedAuthorityEndRegex.test(repairedUrl) ||
+    (!baseUrl && escapedBareHostEndRegex.test(repairedUrl))
+
+  if (!hasEscapedHostEnd) {
     repairedUrl = repairedUrl.replace(escapedCharacterRegex, (match, unit, byte) => {
       const character = String.fromCharCode(Number.parseInt(unit ?? byte, 16))
 

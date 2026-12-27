@@ -5044,6 +5044,12 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(value)
   })
 
+  it('should keep a letter escaped for JSON right behind a host with no scheme', () => {
+    const value = String.raw`example.com\u0061bc/x`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep an equals sign escaped for JSON in front of an at sign', () => {
     const value = String.raw`https://example.com\u003d@example.org/a`
 
