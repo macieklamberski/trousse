@@ -4888,6 +4888,38 @@ describe('repairUrl', () => {
     expect(repairUrl(value)).toBe(expected)
   })
 
+  it('should decode an ampersand escaped for JSON in a url escaped whole', () => {
+    const value = String.raw`https%3A%2F%2Fexample.com%2Fa%3Fx%3D1\u0026y%3D2`
+    const expected = 'https://example.com/a?x=1&y=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode an ampersand escaped for JSON in a url starting with a slash', () => {
+    const value = String.raw`/a\u0026b=1`
+    const expected = '/a&b=1'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep an ampersand escaped for JSON right behind the host', () => {
+    const value = String.raw`https://example.com\u0026sa=D\u0026ust=1575509827638000`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep an equals sign escaped for JSON in front of an at sign', () => {
+    const value = String.raw`https://example.com\u003d@example.org/a`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a folder named like an escape in upper case', () => {
+    const value = String.raw`https://example.com/images\U0026.jpg`
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
   it('should keep a yen sign in a query', () => {
     const value = 'https://example.com/items?price=¥500'
 
