@@ -370,6 +370,20 @@ describe('parseRetryAfter', () => {
     expect(parseRetryAfter(value, now)).toBe(expected)
   })
 
+  it('should read a number before a date', () => {
+    const value = '60, Sun, 27 Dec 2026 20:30:00 GMT'
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read a number before a clock time in a comment', () => {
+    const value = '60 (until 20:30)'
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
   it('should return undefined for a word', () => {
     const value = 'invalid'
 
@@ -529,6 +543,20 @@ describe('parseRateLimitReset', () => {
 
   it('should read RateLimit-Reset before a window', () => {
     const value = new Headers({ 'ratelimit-reset': '60;w=60' })
+    const expected = 60
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read a date with no time in X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '2026-12-28' })
+    const expected = 43200
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read a timestamp with an exponent in X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1.79837286e+09' })
     const expected = 60
 
     expect(parseRateLimitReset(value, now)).toBe(expected)

@@ -26,9 +26,10 @@ const resetRegex = /(?:^|[\s,;])(?:reset|t)\s*=\s*"?(\d+)/i
 const remainingRegex = /(?:^|[\s,;])(?:remaining|r)\s*=\s*"?(\d+(?:\.\d+)?)/i
 
 // Text after the number is left out, as in `60, 60`, a header sent twice, and `60;w=60`.
-const leadingNumberRegex = /^\s*([+-]?\d+(?:\.\d+)?)/
-// Every date these headers hold names a time. Without one the date parser reads `60;` as a year.
-const timeRegex = /\d:\d/
+const leadingNumberRegex = /^\s*([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/i
+// A value that starts like a date: `Sun, 27 Dec`, `2026-12-27`, `12/27/2026` or `27 Dec 2026`. Any
+// other value stays out of the date parser, which reads `60;` as a year.
+const dateRegex = /^\s*(?:[a-z]|\d+[-/]\d|\d+[- ][a-z]+[- ]\d)/i
 
 // The timestamp of September 2001. A smaller number is a delay, not a time.
 const minTimestampSeconds = 1_000_000_000
@@ -76,7 +77,7 @@ const readDateDelay = (value: string, now: Date): number | undefined => {
 
 // Hosts send the reset as seconds to wait, a timestamp in seconds or milliseconds, or a date.
 const readReset = (value: Nullish<string>, now: Date): number | undefined => {
-  if (value && timeRegex.test(value)) {
+  if (value && dateRegex.test(value)) {
     return readDateDelay(value, now)
   }
 
@@ -119,7 +120,7 @@ export const parseRetryAfter = (
   value: Nullish<string>,
   now: Date = new Date(),
 ): number | undefined => {
-  if (value && timeRegex.test(value)) {
+  if (value && dateRegex.test(value)) {
     return readDateDelay(value, now)
   }
 
