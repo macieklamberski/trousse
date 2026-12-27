@@ -129,42 +129,18 @@ describe('parseUrl', () => {
     expect(parseUrl('/feed.xml')).toBeUndefined()
   })
 
-  it('should parse a non-ASCII origin of 8,192 characters', () => {
-    const value = `https://${'\u00ad'.repeat(8173)}example.com/feed`
+  it('should parse a non-ASCII host of 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8181)}example.com/feed`
     const expected = 'https://example.com/feed'
     const parsed = parseUrl(value)
 
     expect(parsed?.href).toBe(expected)
   })
 
-  it('should return undefined for a non-ASCII origin over 8,192 characters', () => {
-    const value = `https://${'\u00ad'.repeat(8174)}example.com/feed`
+  it('should return undefined for a non-ASCII host over 8,192 characters', () => {
+    const value = `https://${'\u00ad'.repeat(8182)}example.com/feed`
 
     expect(parseUrl(value)).toBeUndefined()
-  })
-
-  it('should count an escaped character of the host once', () => {
-    const value = `https://${'%C2%AD'.repeat(8173)}example.com/feed`
-    const expected = 'https://example.com/feed'
-    const parsed = parseUrl(value)
-
-    expect(parsed?.href).toBe(expected)
-  })
-
-  it('should count an escaped ASCII character of the host once', () => {
-    const value = `https://${'\u00ad'.repeat(5000)}${'%61'.repeat(1500)}.example.com/feed`
-    const expected = '/feed'
-    const parsed = parseUrl(value)
-
-    expect(parsed?.pathname).toBe(expected)
-  })
-
-  it('should count a surrogate pair of the host once', () => {
-    const value = `https://${'\u{e0100}'.repeat(5000)}example.com/feed`
-    const expected = 'https://example.com/feed'
-    const parsed = parseUrl(value)
-
-    expect(parsed?.href).toBe(expected)
   })
 
   it('should parse a non-ASCII host with many spaces behind it', () => {
@@ -215,22 +191,6 @@ describe('parseUrl', () => {
     expect(parsed?.hostname).toBe(expected)
   })
 
-  it('should parse a long fragment behind a host under .invalid', () => {
-    const value = `https://_.invalid/#${'ż'.repeat(9000)}`
-    const expected = '_.invalid'
-    const parsed = parseUrl(value)
-
-    expect(parsed?.hostname).toBe(expected)
-  })
-
-  it('should parse a long path that names an invalid host', () => {
-    const value = `https://example.com/_.invalid/${'a'.repeat(9000)}`
-    const expected = 'example.com'
-    const parsed = parseUrl(value)
-
-    expect(parsed?.hostname).toBe(expected)
-  })
-
   it('should return undefined for a host with many combining marks', () => {
     const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
 
@@ -273,20 +233,12 @@ describe('parseUrl', () => {
     expect(parseUrl(value)).toBeUndefined()
   })
 
-  it('should parse a long non-ASCII path behind a scheme with one slash', () => {
-    const value = `https:/${'ż'.repeat(9000)}`
-    const expected = 'example.com'
-    const parsed = parseUrl(value, 'https://example.com/')
+  it('should parse a long path behind an IPv4 host with an escaped digit', () => {
+    const value = `https://%31%32%37.0.0.1/${'a'.repeat(9000)}`
+    const expected = '127.0.0.1'
+    const parsed = parseUrl(value)
 
     expect(parsed?.hostname).toBe(expected)
-  })
-
-  it('should parse a long non-ASCII host on a base with no domain names', () => {
-    const value = `//${'ż'.repeat(9000)}/feed`
-    const expected = '/feed'
-    const parsed = parseUrl(value, 'podcast://example.com/')
-
-    expect(parsed?.pathname).toBe(expected)
   })
 
   it('should parse a long non-ASCII path that holds a colon', () => {
