@@ -215,6 +215,14 @@ describe('parseUrl', () => {
     expect(parsed?.hostname).toBe(expected)
   })
 
+  it('should parse a long fragment behind a host under .invalid', () => {
+    const value = `https://_.invalid/#${'ż'.repeat(9000)}`
+    const expected = '_.invalid'
+    const parsed = parseUrl(value)
+
+    expect(parsed?.hostname).toBe(expected)
+  })
+
   it('should parse a long path that names an invalid host', () => {
     const value = `https://example.com/_.invalid/${'a'.repeat(9000)}`
     const expected = 'example.com'
@@ -243,6 +251,12 @@ describe('parseUrl', () => {
 
   it('should return undefined for a host with many combining marks in front of a bad port', () => {
     const value = `https://a${'\u0301\u0323'.repeat(150_000)}.example.com:port/`
+
+    expect(parseUrl(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a host with many combining marks behind a control character', () => {
+    const value = `\u0001https://a${'\u0301\u0323'.repeat(150_000)}.example.com/`
 
     expect(parseUrl(value)).toBeUndefined()
   })
@@ -6393,30 +6407,19 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
 
-    it('should normalize a path with many combining marks', () => {
+    it('should compose a run of 30 combining marks', () => {
+      const value = `https://example.com/a${'\u0301'.repeat(30)}`
+      const options = { normalizeUnicode: true }
+
+      expect(normalizeUrl(value, options)).toBe(`https://example.com/%C3%A1${'%CC%81'.repeat(29)}`)
+    })
+
+    it('should keep a URL with over 30 combining marks in a row as written', () => {
       const value = `https://example.com/a${'\u0301\u0323'.repeat(100_000)}`
       const options = { normalizeUnicode: true }
 
       expect(normalizeUrl(value, options)).toBe(
-        `https://example.com/%E1%BA%A1${'%CC%A3'.repeat(99_999)}${'%CC%81'.repeat(100_000)}`,
-      )
-    })
-
-    it('should keep an enclosing mark in its place in a long run of marks', () => {
-      const value = `https://example.com/q${'\u0301\u0323\u20dd'.repeat(20)}`
-      const options = { normalizeUnicode: true }
-
-      expect(normalizeUrl(value, options)).toBe(
-        `https://example.com/q${'%CC%A3%CC%81%E2%83%9D'.repeat(20)}`,
-      )
-    })
-
-    it('should order a long run of marks that decompose into two', () => {
-      const value = `https://example.com/q${'\u0f73'.repeat(40)}`
-      const options = { normalizeUnicode: true }
-
-      expect(normalizeUrl(value, options)).toBe(
-        `https://example.com/q${'%E0%BD%B1'.repeat(40)}${'%E0%BD%B2'.repeat(40)}`,
+        `https://example.com/a${'%CC%81%CC%A3'.repeat(100_000)}`,
       )
     })
 

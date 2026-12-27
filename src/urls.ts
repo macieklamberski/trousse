@@ -26,44 +26,24 @@ export const placeholderBaseUrl = 'https://placeholder.invalid'
 // Four times the longest non-ASCII host Bun accepts, as four characters can compose into one.
 const maxUnicodeHostLength = 8192
 
-// The schemes whose host is read as a domain name. Any other scheme keeps its host as written.
-// See: https://url.spec.whatwg.org/#special-scheme.
-const domainSchemes = ['http:', 'https:', 'ws:', 'wss:', 'ftp:', 'file:']
-
-// The underscore is valid in a host and not in a scheme, so it never turns a path into a scheme.
-const longHostStandIn = '_.invalid'
-
+const droppedByParserRegex = /(?<![\0-\x20])[\0-\x20]+$|[\t\n\r]/g
+const webHostRegex = /^[\0-\x20]*(?:(?:https?|wss?|ftp):[/\\]*|(?:file:)?[/\\]{2})([^/\\?#]*)/i
 const nonAsciiPartRegex = /[\u0080-\uffff]|%[c-f][\da-f]/i
 const wideCharacterRegex = /%[\da-f]{2}(?:%[89ab][\da-f])*|[\ud800-\udbff][\udc00-\udfff]/gi
-const urlPartRegex = /[^/\\?#@:]+/g
-const droppedByParserRegex = /(?<![\0-\x20])[\0-\x20]+$|[\t\n\r]/g
 
-// Bun and Node before 24 read a long non-ASCII host in quadratic time. So a copy of the url, with
-// a short host in place of each long non-ASCII part, tells whether such a part is the host.
-const hasLongUnicodeHost = (url?: string | URL, base?: string | URL): boolean => {
+// Bun and Node before 24 read a long non-ASCII host in quadratic time.
+const hasLongUnicodeHost = (url?: string | URL): boolean => {
   if (!isString(url) || url.length <= maxUnicodeHostLength) {
     return false
   }
 
-  const trimmed = url.replace(droppedByParserRegex, '')
-  const copy = trimmed.replace(urlPartRegex, (part) => {
-    const length = part.replace(wideCharacterRegex, '_').length
+  const authority = webHostRegex.exec(url.replace(droppedByParserRegex, ''))?.[1] ?? ''
+  const host = authority.slice(authority.lastIndexOf('@') + 1).split(':')[0]
 
-    return length > maxUnicodeHostLength && nonAsciiPartRegex.test(part) ? longHostStandIn : part
-  })
-
-  if (copy === trimmed) {
-    return false
-  }
-
-  const parsed = parseUrl(copy, base)
-
-  // The copy fails only on a part it shares with the url, such as a bad port.
-  if (!parsed) {
-    return true
-  }
-
-  return isHostOf(parsed, longHostStandIn) && domainSchemes.includes(parsed.protocol)
+  return (
+    nonAsciiPartRegex.test(host) &&
+    host.replace(wideCharacterRegex, '_').length > maxUnicodeHostLength
+  )
 }
 
 // A web address with a non-ASCII host over 8,192 characters answers undefined.
@@ -76,7 +56,7 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
     return value
   }
 
-  if (hasLongUnicodeHost(base) || hasLongUnicodeHost(value, base)) {
+  if (hasLongUnicodeHost(base) || hasLongUnicodeHost(value)) {
     return
   }
 
@@ -1702,47 +1682,9 @@ const lowercaseQueryPair = (pair: string): string => {
   })
 }
 
-// The Stream-Safe Text Format allows 30 combining marks in a row, and a longer run gets ordered.
+// `normalize` takes quadratic time on a long run of combining marks, and no real text has over 30.
 // See: https://www.unicode.org/reports/tr15/#Stream_Safe_Text_Format.
-const longMarkRunRegex = /\p{M}{31,}/gu
-
-const isReordered = (first: string, second: string): boolean => {
-  const pair = `${first}${second}`
-
-  return pair.normalize('NFD') !== pair
-}
-
-const compareMarks = (first: string, second: string): number => {
-  return Number(isReordered(first, second)) - Number(isReordered(second, first))
-}
-
-// U+0334 has the lowest combining class and U+0345 the highest. A mark that moves past neither has
-// class 0, and no other mark moves past it.
-const isFixedMark = (mark: string): boolean => {
-  return !isReordered(mark, '\u0334') && !isReordered('\u0345', mark)
-}
-
-// Puts each long run of combining marks into canonical order, which leaves NFC the same answer.
-// `normalize` alone takes quadratic time on an unordered run.
-const orderMarks = (text: string): string => {
-  return text.replace(longMarkRunRegex, (run) => {
-    let ordered = ''
-    let marks: Array<string> = []
-
-    for (const character of run) {
-      for (const mark of character.normalize('NFD')) {
-        if (isFixedMark(mark)) {
-          ordered += marks.sort(compareMarks).join('') + mark
-          marks = []
-        } else {
-          marks.push(mark)
-        }
-      }
-    }
-
-    return ordered + marks.sort(compareMarks).join('')
-  })
-}
+const longMarkRunRegex = /\p{M}{31}/u
 
 // Builds a key for comparing URLs, not a URL to fetch. Several options produce a string a server
 // may answer differently, or one no URL parser reads back the same.
@@ -1750,7 +1692,8 @@ const orderMarks = (text: string): string => {
 export const normalizeUrl = (url: string, options: NormalizeOptions): string => {
   // The parser percent-encodes the path, query and fragment and already applies NFC to the host,
   // so NFC only has an effect on the raw string.
-  const parsed = parseUrl(options.normalizeUnicode ? orderMarks(url).normalize('NFC') : url)
+  const isComposed = options.normalizeUnicode && !longMarkRunRegex.test(url)
+  const parsed = parseUrl(isComposed ? url.normalize('NFC') : url)
 
   if (!parsed) {
     return url
