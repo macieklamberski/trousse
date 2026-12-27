@@ -206,6 +206,16 @@ describe('parseLinkHeader', () => {
     expect(parseLinkHeader(value)).toEqual(expected)
   })
 
+  it('should return the link after a quote inside an unquoted value', () => {
+    const value = '</feed>; title=5"; rel=self, </hub>; rel=hub'
+    const expected: Array<HeaderLink> = [
+      { target: '/feed', rel: 'self' },
+      { target: '/hub', rel: 'hub' },
+    ]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
   it('should skip a target with no closing bracket', () => {
     const value = '</broken; rel="hub", </feed>; rel="self"'
     const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
