@@ -825,22 +825,22 @@ const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
 const hostEndRegex = /[/?#]/
 const escapedHostEndRegex = /%(?:2F|3F|23)/i
-const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
+const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
 // A separator between a scheme and the rest carries at least one character that cannot appear in a
 // hostname. A run of dots alone is a label boundary, so the host `tp.example` is not `tp://media`.
-const schemeSeparator = String.raw`\.*[:\s=\\/][:\s=.\\/]*`
+const schemeSeparator = String.raw`\.*[:;\s=\\/][:;\s=.\\/]*`
 
 // A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
 // starts with one, so `http://%20example.com` is the space form of `http:// example.com`.
-const separatorChar = String.raw`(?:[:\s=.\\/]|%20|%c2%a0)`
+const separatorChar = String.raw`(?:[:;\s=.\\/]|%20|%c2%a0)`
 
 // After the leading scheme a lone `/` is a path separator, not a typo, so the relative path
 // `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
-const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[\s=\\/]${separatorChar}+)`
+const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[;\s=\\/]${separatorChar}+)`
 
 // Doubled/nested scheme pattern - captures the INNER scheme which takes precedence.
 // Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
@@ -1161,8 +1161,11 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
+// The start of an absolute url, its colon plain, escaped or missing.
+const urlScheme = String.raw`https?(?:\\?:|%3a|//)|${feedSchemes.join('|')}`
+
 const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
-  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=${urlScheme})`,
   'iu',
 )
 
@@ -1342,6 +1345,31 @@ const escapedSchemeRegex = /^(?:https?:\/\/)?https?\\?:(?:\\\/|\\u002f){2}/i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 
+// A quote mark or a prime, plain or as a percent escape. An editor that curls quotes ends a pair
+// with a prime behind a digit, as in `”https://example.com/1″`.
+const quoteMark = `["'“”„‘’′″]|%22|%27|%e2%80%(?:9[89cde]|b[23])`
+const quoteMarkRegex = /* @__PURE__ */ new RegExp(quoteMark, 'i')
+const openingQuoteRegex = /* @__PURE__ */ new RegExp(
+  String.raw`^\\*(?:${quoteMark})(?=${urlScheme}|//)`,
+  'i',
+)
+// The slash of a self-closing tag joins the value of an attribute that curly quotes leave unquoted.
+const closingQuoteRegex = /* @__PURE__ */ new RegExp(`(?:${quoteMark})/?$`, 'i')
+const trailingBackslashesRegex = /(?<!\\)\\+$/
+
+// Markup escaped twice, or written with curly quotes, leaves its quotes in the attribute value, as
+// in `"https://example.com/a"`. One with another quote inside stays, since it can be cut out of a
+// longer piece of markup.
+const dropWrappingQuotes = (url: string): string => {
+  if (!openingQuoteRegex.test(url) || !closingQuoteRegex.test(url)) {
+    return url
+  }
+
+  const inner = url.replace(openingQuoteRegex, '').replace(closingQuoteRegex, '')
+
+  return quoteMarkRegex.test(inner) ? url : inner.replace(trailingBackslashesRegex, '')
+}
+
 // A character left as a JSON or script escape in a url whose slashes are plain, as in
 // `?w=300\u0026h=200` or `?w=300\x26h=200`. Past 7F a `\xNN` is a byte of an unknown encoding.
 // Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
@@ -1427,6 +1455,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = decodeReferences(repairedUrl)
   repairedUrl = trimUrlStart(repairedUrl)
+  repairedUrl = dropWrappingQuotes(repairedUrl)
 
   // INFO: An invisible character at the end of a path, as in `/about%20`, stays. On a link to another
   // site it is nearly always a paste mistake, but a site also publishes its own pages under such
