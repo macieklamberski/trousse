@@ -1357,7 +1357,8 @@ const closingQuoteRegex = /* @__PURE__ */ new RegExp(`(?:${quoteMark})/?$`, 'i')
 const trailingBackslashesRegex = /(?<!\\)\\+$/
 
 // Markup escaped twice, or written with curly quotes, leaves its quotes in the attribute value, as
-// in `"https://example.com/a"`. A quote further inside is more markup, which has no single reading.
+// in `"https://example.com/a"`. One with another quote inside stays, since it can be cut out of a
+// longer piece of markup.
 const dropWrappingQuotes = (url: string): string => {
   if (!openingQuoteRegex.test(url) || !closingQuoteRegex.test(url)) {
     return url
