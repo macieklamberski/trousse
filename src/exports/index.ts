@@ -24,7 +24,14 @@ export {
   webImageExtensions,
   webVideoExtensions,
 } from '../files.js'
-export { parseLinkHeader } from '../headers.js'
+export {
+  parseCacheMaxAge,
+  parseContentTypeCharset,
+  parseLinkHeader,
+  parseRateLimitRemaining,
+  parseRateLimitReset,
+  parseRetryAfter,
+} from '../headers.js'
 export {
   composeUrlHooks,
   parseBuiltUrl,

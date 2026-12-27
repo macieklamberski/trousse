@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'bun:test'
-import { parseLinkHeader } from './headers.js'
+import {
+  parseCacheMaxAge,
+  parseContentTypeCharset,
+  parseLinkHeader,
+  parseRateLimitRemaining,
+  parseRateLimitReset,
+  parseRetryAfter,
+} from './headers.js'
 import type { HeaderLink } from './types/headers.js'
 
 describe('parseLinkHeader', () => {
@@ -235,5 +242,556 @@ describe('parseLinkHeader', () => {
   it('should return no links for a missing header', () => {
     expect(parseLinkHeader(null)).toHaveLength(0)
     expect(parseLinkHeader(undefined)).toHaveLength(0)
+  })
+})
+
+describe('parseRetryAfter', () => {
+  const now = new Date('2026-12-27T12:00:00Z')
+
+  it('should return seconds', () => {
+    const value = '300'
+    const expected = 300
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return seconds until an HTTP date', () => {
+    const value = 'Sun, 27 Dec 2026 12:05:00 GMT'
+    const expected = 300
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return seconds until an ISO date', () => {
+    const value = '2026-12-27T12:05:00Z'
+    const expected = 300
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return seconds until a date that starts with the day', () => {
+    const value = '27 Dec 2026 12:05:00 GMT'
+    const expected = 300
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return seconds of a number with a unit', () => {
+    const value = '120s'
+    const expected = 120
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for a past date', () => {
+    const value = 'Sun, 27 Dec 2026 11:55:00 GMT'
+    const expected = 0
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for zero', () => {
+    const value = '0'
+    const expected = 0
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for a negative number', () => {
+    const value = '-100'
+    const expected = 0
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return whole seconds of a fraction', () => {
+    const value = '58.5'
+    const expected = 58
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should not limit a long delay', () => {
+    const value = '999999'
+    const expected = 999999
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read the first number of a header sent twice', () => {
+    const value = '60, 120'
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should read a number with spaces around it', () => {
+    const value = ' 60 '
+    const expected = 60
+
+    expect(parseRetryAfter(value, now)).toBe(expected)
+  })
+
+  it('should return undefined for a word', () => {
+    const value = 'invalid'
+
+    expect(parseRetryAfter(value, now)).toBeUndefined()
+  })
+
+  it('should return undefined for a number past the largest one', () => {
+    const value = '9'.repeat(400)
+
+    expect(parseRetryAfter(value, now)).toBeUndefined()
+  })
+
+  it('should count from the current time by default', () => {
+    const value = '2001-01-01T00:00:00Z'
+    const expected = 0
+
+    expect(parseRetryAfter(value)).toBe(expected)
+  })
+
+  it('should return undefined for a missing header', () => {
+    expect(parseRetryAfter(null, now)).toBeUndefined()
+    expect(parseRetryAfter(undefined, now)).toBeUndefined()
+    expect(parseRetryAfter('', now)).toBeUndefined()
+  })
+})
+
+describe('parseCacheMaxAge', () => {
+  it('should return max-age', () => {
+    const value = 'max-age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should return max-age among other directives', () => {
+    const value = 'public, max-age=1800, must-revalidate'
+    const expected = 1800
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should return s-maxage', () => {
+    const value = 's-maxage=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should prefer s-maxage over a longer max-age', () => {
+    const value = 'max-age=86400, s-maxage=1800'
+    const expected = 1800
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should return max-age when s-maxage is zero', () => {
+    const value = 's-maxage=0, max-age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should return max-age when s-maxage is no number', () => {
+    const value = 's-maxage=invalid, max-age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should read a directive in any case', () => {
+    const value = 'Max-Age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should read a quoted number', () => {
+    const value = 'max-age="3600"'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should allow spaces around the equals sign', () => {
+    const value = 'max-age = 3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should read a directive after a semicolon', () => {
+    const value = 'public; max-age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should ignore max-age at the end of another name', () => {
+    const value = 'x-max-age=60'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should ignore s-maxage at the end of another name', () => {
+    const value = 'x-s-maxage=60, max-age=3600'
+    const expected = 3600
+
+    expect(parseCacheMaxAge(value)).toBe(expected)
+  })
+
+  it('should return undefined for zero max-age', () => {
+    const value = 'max-age=0'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should return undefined for negative max-age', () => {
+    const value = 'max-age=-100'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should return undefined for max-age that is no number', () => {
+    const value = 'max-age=invalid'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should return undefined with no max-age', () => {
+    const value = 'no-cache, no-store'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a missing header', () => {
+    expect(parseCacheMaxAge(null)).toBeUndefined()
+    expect(parseCacheMaxAge(undefined)).toBeUndefined()
+  })
+})
+
+describe('parseRateLimitReset', () => {
+  const now = new Date('2026-12-27T12:00:00Z')
+
+  it('should return seconds of RateLimit-Reset', () => {
+    const value = new Headers({ 'ratelimit-reset': '180' })
+    const expected = 180
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read a timestamp in RateLimit-Reset', () => {
+    const value = new Headers({ 'ratelimit-reset': '1798373400' })
+    const expected = 600
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the reset value of RateLimit', () => {
+    const value = new Headers({ ratelimit: 'limit=100, remaining=0, reset=120' })
+    const expected = 120
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the t value of RateLimit', () => {
+    const value = new Headers({ ratelimit: '"default";r=3;t=90' })
+    const expected = 90
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should return seconds of X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '58' })
+    const expected = 58
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should return whole seconds of a fraction', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '58.5' })
+    const expected = 58
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read a timestamp in seconds in X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1798373400' })
+    const expected = 600
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read a timestamp in milliseconds in X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1798373400000' })
+    const expected = 600
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read an ISO date in X-RateLimit-Reset', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '2026-12-27T12:10:00Z' })
+    const expected = 600
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read X-Rate-Limit-Reset', () => {
+    const value = new Headers({ 'x-rate-limit-reset': '120' })
+    const expected = 120
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the first number of a header sent twice', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1798373400, 1798373100' })
+    const expected = 600
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for a past timestamp in seconds', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1798372500' })
+    const expected = 0
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for a past timestamp in milliseconds', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1798372500000' })
+    const expected = 0
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should return 0 for a past ISO date', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '2026-12-27T11:55:00Z' })
+    const expected = 0
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the largest delay before timestamps start', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '999999999' })
+    const expected = 999999999
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the first timestamp', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1000000000' })
+    const expected = 0
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should prefer RateLimit-Reset over RateLimit', () => {
+    const value = new Headers({
+      'ratelimit-reset': '100',
+      ratelimit: 'reset=200',
+    })
+    const expected = 100
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should prefer RateLimit over X-RateLimit-Reset', () => {
+    const value = new Headers({
+      ratelimit: 'reset=100',
+      'x-ratelimit-reset': '200',
+    })
+    const expected = 100
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should read the next header when one holds no number', () => {
+    const value = new Headers({
+      'ratelimit-reset': 'invalid',
+      'x-ratelimit-reset': '200',
+    })
+    const expected = 200
+
+    expect(parseRateLimitReset(value, now)).toBe(expected)
+  })
+
+  it('should ignore Retry-After', () => {
+    const value = new Headers({ 'retry-after': '100' })
+
+    expect(parseRateLimitReset(value, now)).toBeUndefined()
+  })
+
+  it('should ignore a name that ends in t', () => {
+    const value = new Headers({ ratelimit: 'limit=100' })
+
+    expect(parseRateLimitReset(value, now)).toBeUndefined()
+  })
+
+  it('should return undefined for a negative number', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '-5' })
+
+    expect(parseRateLimitReset(value, now)).toBeUndefined()
+  })
+
+  it('should return undefined for a word', () => {
+    const value = new Headers({ 'x-ratelimit-reset': 'invalid' })
+
+    expect(parseRateLimitReset(value, now)).toBeUndefined()
+  })
+
+  it('should count from the current time by default', () => {
+    const value = new Headers({ 'x-ratelimit-reset': '1000000000' })
+    const expected = 0
+
+    expect(parseRateLimitReset(value)).toBe(expected)
+  })
+
+  it('should return undefined with no reset header', () => {
+    const value = new Headers()
+
+    expect(parseRateLimitReset(value, now)).toBeUndefined()
+  })
+})
+
+describe('parseRateLimitRemaining', () => {
+  it('should read RateLimit-Remaining', () => {
+    const value = new Headers({ 'ratelimit-remaining': '42' })
+    const expected = 42
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should read X-RateLimit-Remaining', () => {
+    const value = new Headers({ 'x-ratelimit-remaining': '42' })
+    const expected = 42
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should read a fraction in X-RateLimit-Remaining', () => {
+    const value = new Headers({ 'x-ratelimit-remaining': '0.0' })
+    const expected = 0
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should read the remaining value of RateLimit', () => {
+    const value = new Headers({ ratelimit: 'limit=100, remaining=7, reset=120' })
+    const expected = 7
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should read the r value of RateLimit', () => {
+    const value = new Headers({ ratelimit: '"default";r=3;t=90' })
+    const expected = 3
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should prefer RateLimit over X-RateLimit-Remaining', () => {
+    const value = new Headers({
+      ratelimit: 'remaining=5, reset=60',
+      'x-ratelimit-remaining': '99',
+    })
+    const expected = 5
+
+    expect(parseRateLimitRemaining(value)).toBe(expected)
+  })
+
+  it('should return undefined for a word', () => {
+    const value = new Headers({ 'x-ratelimit-remaining': 'unlimited' })
+
+    expect(parseRateLimitRemaining(value)).toBeUndefined()
+  })
+
+  it('should return undefined with no remaining header', () => {
+    const value = new Headers()
+
+    expect(parseRateLimitRemaining(value)).toBeUndefined()
+  })
+})
+
+describe('parseContentTypeCharset', () => {
+  it('should return the charset', () => {
+    const value = 'text/xml; charset=gbk'
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should keep letter case of the charset', () => {
+    const value = 'text/xml; charset=UTF-8'
+    const expected = 'UTF-8'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read the name in any case', () => {
+    const value = 'text/xml; Charset=gbk'
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read the charset before another parameter', () => {
+    const value = 'text/xml; charset=ISO-8859-1; boundary=part'
+    const expected = 'ISO-8859-1'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read a charset in double quotes', () => {
+    const value = 'text/xml; charset="gbk"'
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read a charset in single quotes', () => {
+    const value = "text/xml; charset='gbk'"
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should allow spaces around the equals sign', () => {
+    const value = 'text/xml; charset = gbk'
+    const expected = 'gbk'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should read the first charset of a header sent twice', () => {
+    const value = 'text/xml; charset=utf-8, text/xml;charset=gbk'
+    const expected = 'utf-8'
+
+    expect(parseContentTypeCharset(value)).toBe(expected)
+  })
+
+  it('should ignore a name that ends in charset', () => {
+    const value = 'text/xml; x-charset=gbk'
+
+    expect(parseContentTypeCharset(value)).toBeUndefined()
+  })
+
+  it('should return undefined for an empty quoted charset', () => {
+    const value = 'text/xml; charset=""'
+
+    expect(parseContentTypeCharset(value)).toBeUndefined()
+  })
+
+  it('should return undefined with no charset', () => {
+    const value = 'text/xml'
+
+    expect(parseContentTypeCharset(value)).toBeUndefined()
+  })
+
+  it('should return undefined for a missing header', () => {
+    expect(parseContentTypeCharset(null)).toBeUndefined()
+    expect(parseContentTypeCharset(undefined)).toBeUndefined()
+    expect(parseContentTypeCharset('')).toBeUndefined()
   })
 })
