@@ -12,8 +12,6 @@ import {
 import { runOptions } from './constants.js'
 import { baseUrl, brokenUrl, hostedUrl, urlText } from './generators.js'
 
-const strippedBlankRegex = /[\t\n]/
-
 describe('repairs of random broken urls', () => {
   it('should change nothing when a repaired url is repaired again', async () => {
     const property = fc.property(brokenUrl, baseUrl, (value, base) => {
@@ -30,9 +28,7 @@ describe('repairs of random broken urls', () => {
       const repaired = repairUrl(value, base)
       const resolved = resolveUrl(repaired, base)
 
-      // TODO: Drop the tab and line break condition. The url parser removes one inside a split
-      // reference such as `&\namp;`, which joins it into a new reference only the next run decodes.
-      fc.pre(resolved !== undefined && !strippedBlankRegex.test(value))
+      fc.pre(resolved !== undefined)
 
       const repairedAgain = repairUrl(resolved ?? '', base)
 
@@ -59,8 +55,6 @@ describe('random text written into a url', () => {
       const query = composeQuery({ [name]: value })
       const expected: Array<[string, string]> = [[name, value]]
 
-      // TODO: Drop the condition. `composeQuery` leaves a `=` and an opening `?` of a name raw.
-      fc.pre(!name.includes('=') && !name.startsWith('?'))
       expect(getQueryPairs(query)).toEqual(expected)
     })
 

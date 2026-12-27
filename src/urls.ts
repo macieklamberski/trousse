@@ -702,20 +702,25 @@ export const getFragmentParams = (
   return readParams(readFragmentSource(source, options), names, options)
 }
 
-const queryPartEscapeRegex = /[&#%+\s]/g
+const queryValueEscapeRegex = /[&#%+\s]/g
+const queryNameEscapeRegex = /[&#%+=\s]/g
+const openingQuestionMarkRegex = /^\?/
 
 // A value of `true` writes the name alone, a flag such as `?xml` that `hasQueryParam` reads.
 type QueryValue = string | number | true
 
 const composePairs = (params: Record<string, QueryValue> | undefined): string => {
-  const escapePart = (part: string) => {
-    return part.replace(queryPartEscapeRegex, (character) => encodeURIComponent(character))
+  const escapeName = (name: string) => {
+    return name.replace(queryNameEscapeRegex, (character) => encodeURIComponent(character))
+  }
+  const escapeValue = (value: string) => {
+    return value.replace(queryValueEscapeRegex, (character) => encodeURIComponent(character))
   }
   const pairs: Array<string> = []
 
   for (const [name, value] of Object.entries(params ?? {})) {
     if (value === true) {
-      pairs.push(escapePart(name))
+      pairs.push(escapeName(name))
       continue
     }
 
@@ -725,16 +730,17 @@ const composePairs = (params: Record<string, QueryValue> | undefined): string =>
       continue
     }
 
-    pairs.push(`${escapePart(name)}=${escapePart(text)}`)
+    pairs.push(`${escapeName(name)}=${escapeValue(text)}`)
   }
 
-  return pairs.join('&')
+  // A query reader drops a `?` that opens the text, so a name starting with one would lose it.
+  return pairs.join('&').replace(openingQuestionMarkRegex, '%3F')
 }
 
 // Name and value pairs joined into a query ready to append, or an empty string for none. A pair
-// with an empty value is left out, and one valued `true` is written as the name alone. Query readers hand back a decoded value, so a `%` or `+` it
-// holds is escaped again, along with what would end a pair or the query and whitespace. An `@`
-// stays as written.
+// with an empty value is left out, and one valued `true` is written as the name alone. Query
+// readers hand back a decoded value, so a `%` or `+` it holds is escaped again, along with
+// whitespace and what would end a name, a pair or the query. An `@` stays as written.
 export const composeQuery = (params?: Record<string, QueryValue>): string => {
   const pairs = composePairs(params)
 
@@ -1433,6 +1439,11 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
       .replace(escapedPunctuationRegex, '$1')
     repairedUrl = decodeReferences(repairedUrl)
   }
+
+  // The url parser drops a tab or line break anywhere, which can join a split reference, `&\namp;`.
+  // One behind a backslash continues a script string, so it goes with its backslash above.
+  repairedUrl = repairedUrl.replace(urlTabOrNewlineRegex, '')
+  repairedUrl = decodeReferences(repairedUrl)
 
   repairedUrl = repairedUrl.replace(encodedUrlRegex, decodeEscapedUrl)
   repairedUrl = repairedUrl.replace(encodedColonRegex, '$1:')

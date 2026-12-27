@@ -1878,6 +1878,30 @@ describe('composeQuery', () => {
     expect(composeQuery(value)).toBe(expected)
   })
 
+  it('should escape an equals sign in a name and keep one in a value', () => {
+    const value = { 'a=b': 'c=d' }
+    const expected = '?a%3Db=c=d'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape an equals sign in a name valued true', () => {
+    const value = { 'a=b': true } as const
+    const expected = '?a%3Db'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
+  it('should escape a question mark that opens the first name', () => {
+    const value = {
+      '?page': '2',
+      '?size': '20',
+    }
+    const expected = '?%3Fpage=2&?size=20'
+
+    expect(composeQuery(value)).toBe(expected)
+  })
+
   it('should leave out a parameter whose value is empty', () => {
     const value = {
       start: '90',
@@ -4199,6 +4223,34 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  it('should drop a tab or a line break inside a url, as the url parser does', () => {
+    const value = 'https://example.com/a\tb\r\nc'
+    const expected = 'https://example.com/abc'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should decode a reference split by a line break', () => {
+    const value = 'https://example.com/?a=1&\namp;b=2'
+    const expected = 'https://example.com/?a=1&b=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a line break that continues a script string with its backslash', () => {
+    const value = 'https:\\/\\/example.com\\/a\\\nb'
+    const expected = 'https://example.com/ab'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a line break written as a reference', () => {
+    const value = 'https://example.com/a&#10;b'
+    const expected = 'https://example.com/ab'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
   it('should drop an encoded space in front of a scheme', () => {
     const value = '%20https://example.com/a'
     const baseUrl = 'https://example.org/blog/'
@@ -7837,6 +7889,13 @@ describe('isRegionHostOf', () => {
 })
 
 describe('composeFragment', () => {
+  it('should escape an equals sign in a name and a question mark that opens the first one', () => {
+    const value = { '?a=b': '1' }
+    const expected = '#%3Fa%3Db=1'
+
+    expect(composeFragment(value)).toBe(expected)
+  })
+
   it('should prefix a single parameter with a hash', () => {
     const value = { t: '30' }
     const expected = '#t=30'
