@@ -46,9 +46,16 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
   } catch {}
 }
 
+// A path opening on two slashes names a host, so it is no bare path.
+const barePathRegex = /^\/(?![/\\])/
+
+// The non-empty segments of a URL's path, or of a bare path such as `/a/b`.
 export const getPathSegments = (value: string | URL): Array<string> => {
+  const isBarePath = isString(value) && barePathRegex.test(stripUrlIgnorableChars(value))
+  const base = isBarePath ? placeholderBaseUrl : undefined
+
   // biome-ignore lint/plugin/useGetPathSegments: This is getPathSegments.
-  return parseUrl(value)?.pathname.split('/').filter(Boolean) ?? []
+  return parseUrl(value, base)?.pathname.split('/').filter(Boolean) ?? []
 }
 
 // The origin a url can be rebuilt on. A url with no host, such as `javascript:/@user/123`, or with
@@ -140,7 +147,7 @@ const endsWithDomain = (lowerHostname: string, lowerDomain: string): boolean => 
 }
 
 // A RegExp entry is tested against the whole hostname, as isAnyOf tests it, so anchor it to match
-// whole domains: `/^blogspot\.(?:com|[a-z]{2})$/` for `blogspot.com` and `blogspot.de`.
+// whole domains: `/^example\.(?:com|[a-z]{2})$/` for `example.com` and `example.de`.
 export const isHostOf = (url: string | URL, hosts: Pattern | ReadonlyArray<Pattern>): boolean => {
   const hostname = getHostname(url)
 
@@ -169,8 +176,8 @@ export const isHostOf = (url: string | URL, hosts: Pattern | ReadonlyArray<Patte
   return false
 }
 
-// A RegExp entry is tested against each parent domain of the hostname, so `/^blogspot\.[a-z]{2}$/`
-// matches `alice.blogspot.de` and not `blogspot.de` itself.
+// A RegExp entry is tested against each parent domain of the hostname, so `/^example\.[a-z]{2}$/`
+// matches `alice.example.de` and not `example.de` itself.
 export const isSubdomainOf = (
   url: string | URL,
   domains: Pattern | ReadonlyArray<Pattern>,
@@ -286,7 +293,7 @@ export const isDeadHref = (href: string): boolean => {
 }
 
 // The labels in front of the first domain the hostname is a subdomain of, lowercased: `alice` for
-// `alice.podbean.com`, `a.b` for `a.b.example.com`. A URL of another scheme keeps the case of its
+// `alice.example.com`, `a.b` for `a.b.example.com`. A URL of another scheme keeps the case of its
 // hostname, so it is lowercased here, as `isSubdomainOf` compares. Entries are tried in list order.
 // A RegExp entry that matches several parent domains takes the longest, so
 // `/^(?:blog\.)?example\.com$/` reads `alice` from `alice.blog.example.com`, not `alice.blog`.
@@ -825,22 +832,23 @@ const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
 const hostEndRegex = /[/?#]/
 const escapedHostEndRegex = /%(?:2F|3F|23)/i
-const missingColonSchemeRegex = /^https?[\s=.\\]*\/\//i
+const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
 // A separator between a scheme and the rest carries at least one character that cannot appear in a
-// hostname. A run of dots alone is a label boundary, so the host `tp.media` is not `tp://media`.
-const schemeSeparator = String.raw`\.*[:\s=\\/][:\s=.\\/]*`
+// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not
+// `tp://example`.
+const schemeSeparator = String.raw`\.*[:;\s=\\/][:;\s=.\\/]*`
 
 // A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
 // starts with one, so `http://%20example.com` is the space form of `http:// example.com`.
-const separatorChar = String.raw`(?:[:\s=.\\/]|%20|%c2%a0)`
+const separatorChar = String.raw`(?:[:;\s=.\\/]|%20|%c2%a0)`
 
 // After the leading scheme a lone `/` is a path separator, not a typo, so the relative path
 // `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
-const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[\s=\\/]${separatorChar}+)`
+const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[;\s=\\/]${separatorChar}+)`
 
 // Doubled/nested scheme pattern - captures the INNER scheme which takes precedence.
 // Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
@@ -868,8 +876,9 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 }
 
 // A `,` or `.` after a single slash can be a decoded `%2C` or `%2E`: a `%2F%2F` that lost one `F`
-// takes the first host letter as its second hex digit, so `%2F%2cccam.cc` decodes to `/,ccam.cc`.
-// The host then has two readings, `ccam.cc` and `cccam.cc`, and the url stays as written.
+// takes the first host letter as its second hex digit, so `%2F%2cexample.com` decodes to
+// `/,example.com`. The host then has two readings, `example.com` and `cexample.com`, and the url
+// stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
 // Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
@@ -984,7 +993,7 @@ export const fixMalformedHost = (url: string): string => {
   }
 
   // A comma opening the host can be a decoded `%2C` whose `C` was the host's first letter, so
-  // `,ccam.cc` reads as `ccam.cc` or `cccam.cc`.
+  // `,example.com` reads as `example.com` or `cexample.com`.
   if (!fixedHost || fixedHost.startsWith(',')) {
     return url
   }
@@ -1177,8 +1186,11 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
+// The start of an absolute url, its colon plain, escaped or missing.
+const urlScheme = String.raw`https?(?:\\?:|%3a|//)|${feedSchemes.join('|')}`
+
 const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
-  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=${urlScheme})`,
   'iu',
 )
 
@@ -1358,6 +1370,31 @@ const escapedSchemeRegex = /^(?:https?:\/\/)?https?\\?:(?:\\\/|\\u002f){2}/i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 
+// A quote mark or a prime, plain or as a percent escape. An editor that curls quotes ends a pair
+// with a prime behind a digit, as in `”https://example.com/1″`.
+const quoteMark = `["'“”„‘’′″]|%22|%27|%e2%80%(?:9[89cde]|b[23])`
+const quoteMarkRegex = /* @__PURE__ */ new RegExp(quoteMark, 'i')
+const openingQuoteRegex = /* @__PURE__ */ new RegExp(
+  String.raw`^\\*(?:${quoteMark})(?=${urlScheme}|//)`,
+  'i',
+)
+// The slash of a self-closing tag joins the value of an attribute that curly quotes leave unquoted.
+const closingQuoteRegex = /* @__PURE__ */ new RegExp(`(?:${quoteMark})/?$`, 'i')
+const trailingBackslashesRegex = /(?<!\\)\\+$/
+
+// Markup escaped twice, or written with curly quotes, leaves its quotes in the attribute value, as
+// in `"https://example.com/a"`. One with another quote inside stays, since it can be cut out of a
+// longer piece of markup.
+const dropWrappingQuotes = (url: string): string => {
+  if (!openingQuoteRegex.test(url) || !closingQuoteRegex.test(url)) {
+    return url
+  }
+
+  const inner = url.replace(openingQuoteRegex, '').replace(closingQuoteRegex, '')
+
+  return quoteMarkRegex.test(inner) ? url : inner.replace(trailingBackslashesRegex, '')
+}
+
 // A character left as a JSON or script escape in a url whose slashes are plain, as in
 // `?w=300\u0026h=200` or `?w=300\x26h=200`. Past 7F a `\xNN` is a byte of an unknown encoding.
 // Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
@@ -1443,6 +1480,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = decodeReferences(repairedUrl)
   repairedUrl = trimUrlStart(repairedUrl)
+  repairedUrl = dropWrappingQuotes(repairedUrl)
 
   // INFO: An invisible character at the end of a path, as in `/about%20`, stays. On a link to another
   // site it is nearly always a paste mistake, but a site also publishes its own pages under such
@@ -1904,9 +1942,9 @@ export const isIpAddress = (hostname: string): boolean => {
 }
 
 // Expects a URL.hostname. The URL parser accepts any host free of forbidden code points, such as
-// `,ccam.cc`. This passes an IP address or dot-separated labels of 1 to 63 letters, digits, `_`
-// and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts such as
-// `ok-.livejournal.com` use. A single label and a final dot pass.
+// `,example.com`. This passes an IP address or dot-separated labels of 1 to 63 letters, digits, `_`
+// and `-`. A label may start or end with `-`, which RFC 1123 refuses but live hosts use, as in
+// `ok-.example.com`. A single label and a final dot pass.
 export const isHostname = (host: string): boolean => {
   if (hostnameRegex.test(host)) {
     return true
@@ -1930,8 +1968,8 @@ export const createUrlVariants = (url: string): Array<string> => {
   const isRegisteredName = getRegistrableDomain(parsed) === hostname
   const hasWww = isHostOf(parsed, wwwPrefixRegex)
 
-  // A subdomain such as `blog.tumblr.com` gets a `www.` form only when the URL is spelled with one,
-  // since a platform's wildcard certificate does not cover `www.blog.tumblr.com`.
+  // A subdomain such as `blog.example.com` gets a `www.` form only when the URL is spelled with
+  // one, since a wildcard certificate for `*.example.com` does not cover `www.blog.example.com`.
   if ((isRegisteredName || hasWww) && hostname.includes('.') && !isIpAddress(hostname)) {
     hostnames.push(`www.${hostname}`)
   }
@@ -1963,7 +2001,7 @@ export const createUrlVariants = (url: string): Array<string> => {
 }
 
 // Query spellings a server reads as the same value, each swapped as a whole in either direction.
-// The path keeps its spelling: a path `@` written as `%40` returns 404 or a block page on Medium.
+// The path keeps its spelling: some servers answer 404 for a path `@` written as `%40`.
 const sameQuerySpellings: Array<[string, string]> = [
   ['+', '%20'],
   [':', '%3A'],
@@ -2193,8 +2231,8 @@ const brandSecondLevelRegex = /^[a-z]{2,3}$/
 // Whether one of the brands stands in front of the URL's domain ending, as `example` for
 // `alice.example.com.br`, so a site serving one name under many endings needs no list of them. The
 // ending is the last label, or the last two when a label of two or three letters stands before a
-// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `ard`
-// for `www.ard.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
+// region code, as `co.uk`, `com.br` or `it.ao`. A brand on a short domain still matches, as `abc`
+// for `www.abc.de`. Given `suffixes`, the Public Suffix List rules decide the ending instead.
 export const isBrandDomainOf = (
   url: string | URL,
   brands: string | ReadonlyArray<string>,
