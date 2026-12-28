@@ -831,7 +831,8 @@ const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
 // A separator between a scheme and the rest carries at least one character that cannot appear in a
-// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not `tp://example`.
+// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not
+// `tp://example`.
 const schemeSeparator = String.raw`\.*[:;\s=\\/][:;\s=.\\/]*`
 
 // A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
