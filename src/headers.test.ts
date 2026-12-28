@@ -3,6 +3,7 @@ import {
   parseCacheMaxAge,
   parseContentTypeCharset,
   parseLinkHeader,
+  parseLocation,
   parseRateLimitRemaining,
   parseRateLimitReset,
   parseRetryAfter,
@@ -252,6 +253,76 @@ describe('parseLinkHeader', () => {
   it('should return no links for a missing header', () => {
     expect(parseLinkHeader(null)).toHaveLength(0)
     expect(parseLinkHeader(undefined)).toHaveLength(0)
+  })
+})
+
+describe('parseLocation', () => {
+  const requestUrl = 'https://example.com/blog/feed'
+
+  it('should return an absolute location', () => {
+    const value = 'http://example.org/feed.xml'
+    const expected = 'http://example.org/feed.xml'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should resolve a relative location against the request url', () => {
+    const value = 'rss.xml'
+    const expected = 'https://example.com/blog/rss.xml'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should escape raw UTF-8 bytes as they were sent', () => {
+    // The bytes of /अ/feed/, each read as one character.
+    const value = '/\u00e0\u00a4\u0085/feed/'
+    const expected = 'https://example.com/%E0%A4%85/feed/'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should keep the bytes of a location that is not UTF-8', () => {
+    const value = '/\u00fcber/feed'
+    const expected = 'https://example.com/%FCber/feed'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should encode a location the runtime already decoded', () => {
+    const value = '/\u0905/feed/'
+    const expected = 'https://example.com/%E0%A4%85/feed/'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should keep an escaped location as written', () => {
+    const value = '/%E0%A4%85/feed/'
+    const expected = 'https://example.com/%E0%A4%85/feed/'
+    const location = parseLocation(value, requestUrl)
+
+    expect(location?.href).toBe(expected)
+  })
+
+  it('should return undefined for a location that is not http or https', () => {
+    const value = 'data:text/plain,feed'
+
+    expect(parseLocation(value, requestUrl)).toBeUndefined()
+  })
+
+  it('should return undefined for a location that is not a url', () => {
+    const value = 'https://'
+
+    expect(parseLocation(value, requestUrl)).toBeUndefined()
+  })
+
+  it('should return undefined for a missing header', () => {
+    expect(parseLocation(null, requestUrl)).toBeUndefined()
+    expect(parseLocation(undefined, requestUrl)).toBeUndefined()
   })
 })
 
