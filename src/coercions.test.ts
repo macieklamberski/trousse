@@ -335,6 +335,13 @@ describe('coerceDate', () => {
     expect(coerceDate(value)).toEqual(expected)
   })
 
+  it('should parse a date with the year 2001 written and the minutes missing', () => {
+    const value = 'Thu, 05 Apr 2001 10:'
+    const expected = new Date(2001, 3, 5, 10)
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
   const april2001Strings: Array<string> = [
     '2001-04',
     '2001/04 GMT',

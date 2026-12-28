@@ -59,8 +59,8 @@ const digitRegex = /\d/
 const addedYears = [' 2004', ' 1 2004']
 
 // Date fills a missing year in as 2001 in Bun and Node and as 2000 in Safari, and a timezone offset
-// moves that by one at most. An added year changes such a date. Next to a written year it changes
-// nothing or makes the date invalid.
+// moves that by one at most. An added year becomes the year of such a date. Next to a written year
+// it leaves the year alone or makes the date invalid.
 const hasFilledInYear = (value: string, date: Date): boolean => {
   const year = date.getFullYear()
 
@@ -71,7 +71,7 @@ const hasFilledInYear = (value: string, date: Date): boolean => {
   return addedYears.some((addedYear) => {
     const dated = new Date(value + addedYear)
 
-    return isValidDate(dated) && dated.getTime() !== date.getTime()
+    return isValidDate(dated) && dated.getFullYear() !== year
   })
 }
 
