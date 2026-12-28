@@ -342,6 +342,13 @@ describe('coerceDate', () => {
     expect(coerceDate(value)).toEqual(expected)
   })
 
+  it('should parse a New Year date with an offset cut off after the hour', () => {
+    const value = 'Mon, 01 Jan 2001 00:00:00 +00:'
+    const expected = new Date('2001-01-01T00:00:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
   const april2001Strings: Array<string> = [
     '2001-04',
     '2001/04 GMT',
