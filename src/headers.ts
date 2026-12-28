@@ -1,3 +1,5 @@
+import { coerceDate, coerceNumber } from './coercions.js'
+import { isFiniteNumber } from './is.js'
 import { isAnyOf } from './matching.js'
 import { trimString } from './strings.js'
 import type { HeaderLink } from './types/headers.js'
@@ -11,6 +13,27 @@ const linkRegex =
 const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
+
+// The names never match at the end of a longer one, such as `x-max-age`.
+const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?(\d+)/i
+const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?(\d+)/i
+// Some servers leave out the separator, as in `text/xmlcharset=gbk`.
+const charsetRegex = /(?<!-)charset=["']?([^\s,;"']+)/i
+
+// Drafts of the RateLimit header named the values `reset` and `remaining`, then `t` and `r`.
+// See: https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/.
+const resetRegex = /(?:^|[\s,;])(?:reset|t)\s*=\s*"?(\d+)/i
+const remainingRegex = /(?:^|[\s,;])(?:remaining|r)\s*=\s*"?(\d+(?:\.\d+)?)/i
+
+// Text after the number is left out, as in `60, 60`, a header sent twice, and `60;w=60`.
+const leadingNumberRegex = /^\s*([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/i
+// A value that starts like a date: `Sun, 27 Dec`, `2026-12-27`, `12/27/2026` or `27 Dec 2026`. Any
+// other value stays out of the date parser, which reads `60;` as a year.
+const dateRegex = /^\s*(?:[a-z]|\d+[-/]\d|\d+[- ][a-z]+[- ]\d)/i
+
+// The timestamp of September 2001. A smaller number is a delay, not a time.
+const minTimestampSeconds = 1_000_000_000
+const minTimestampMilliseconds = 1_000_000_000_000
 
 // The value of the first parameter with the name, unquoted.
 const getParameter = (text: string, name: string): string | undefined => {
@@ -26,6 +49,51 @@ const getParameter = (text: string, name: string): string | undefined => {
 
     return trimString(quoted?.replace(escapedCharRegex, '$1') ?? value)
   }
+}
+
+const readNumber = (value: Nullish<string>, regex: RegExp): number | undefined => {
+  const number = coerceNumber(value && regex.exec(value)?.[1])
+
+  if (isFiniteNumber(number)) {
+    return number
+  }
+}
+
+const readMaxAge = (value: Nullish<string>, regex: RegExp): number | undefined => {
+  const seconds = readNumber(value, regex)
+
+  if (seconds) {
+    return seconds
+  }
+}
+
+const readDateDelay = (value: string, now: Date): number | undefined => {
+  const date = coerceDate(value)
+
+  if (date) {
+    return Math.max(0, Math.floor((date.getTime() - now.getTime()) / 1000))
+  }
+}
+
+// Hosts send the reset as seconds to wait, a timestamp in seconds or milliseconds, or a date.
+const readReset = (value: Nullish<string>, now: Date): number | undefined => {
+  if (value && dateRegex.test(value)) {
+    return readDateDelay(value, now)
+  }
+
+  const number = readNumber(value, leadingNumberRegex)
+
+  if (number === undefined || number < 0) {
+    return
+  }
+
+  if (number < minTimestampSeconds) {
+    return Math.floor(number)
+  }
+
+  const timestamp = number < minTimestampMilliseconds ? number : number / 1000
+
+  return Math.max(0, Math.floor(timestamp) - Math.floor(now.getTime() / 1000))
 }
 
 // The links of a Link header. One that is malformed is skipped, and the links after it are kept.
@@ -44,4 +112,54 @@ export const parseLinkHeader = (value: Nullish<string>): Array<HeaderLink> => {
   }
 
   return links
+}
+
+// Seconds to wait from a Retry-After header. A time already past is 0, and so is a negative number.
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3.
+export const parseRetryAfter = (
+  value: Nullish<string>,
+  now: Date = new Date(),
+): number | undefined => {
+  if (value && dateRegex.test(value)) {
+    return readDateDelay(value, now)
+  }
+
+  const seconds = readNumber(value, leadingNumberRegex)
+
+  if (seconds !== undefined) {
+    return Math.max(0, Math.floor(seconds))
+  }
+}
+
+// Seconds a Cache-Control header lets a shared cache keep the response: s-maxage, else max-age.
+// See: https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.10.
+export const parseCacheMaxAge = (value: Nullish<string>): number | undefined => {
+  return readMaxAge(value, sharedMaxAgeRegex) ?? readMaxAge(value, maxAgeRegex)
+}
+
+// Seconds until the rate limit window opens again.
+export const parseRateLimitReset = (
+  headers: Headers,
+  now: Date = new Date(),
+): number | undefined => {
+  return (
+    readReset(headers.get('ratelimit-reset'), now) ??
+    readNumber(headers.get('ratelimit'), resetRegex) ??
+    readReset(headers.get('x-ratelimit-reset'), now) ??
+    readReset(headers.get('x-rate-limit-reset'), now)
+  )
+}
+
+// Requests left in the rate limit window. Some hosts send a fraction, such as `199.0`.
+export const parseRateLimitRemaining = (headers: Headers): number | undefined => {
+  return (
+    readNumber(headers.get('ratelimit'), remainingRegex) ??
+    readNumber(headers.get('ratelimit-remaining'), leadingNumberRegex) ??
+    readNumber(headers.get('x-ratelimit-remaining'), leadingNumberRegex)
+  )
+}
+
+// The charset of a Content-Type header, as written.
+export const parseContentTypeCharset = (value: Nullish<string>): string | undefined => {
+  return charsetRegex.exec(value ?? '')?.[1]
 }
