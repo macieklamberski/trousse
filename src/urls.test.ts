@@ -4304,6 +4304,143 @@ describe('repairUrl', () => {
     expect(repairUrl(value, baseUrl)).toBe(expected)
   })
 
+  it('should drop double quotes around a url', () => {
+    const value = '"https://example.com/a"'
+    const baseUrl = 'https://example.org/blog/post'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop double quotes around a url with no base', () => {
+    const value = '"https://example.com/a"'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop double quotes written as references around a url', () => {
+    const value = '&quot;https://example.com/a?b=1&amp;c=2&quot;'
+    const expected = 'https://example.com/a?b=1&c=2'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop apostrophes around a url', () => {
+    const value = "'https://example.com/a'"
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop backslash-escaped quotes around a url', () => {
+    const value = String.raw`\"https://example.com/a\"`
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop escaped quotes around a url escaped for JSON', () => {
+    const value = String.raw`\"https:\/\/example.com\/a\"`
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop curly quotes around a url', () => {
+    const value = '”https://example.com/a”'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop a curly quote and a prime around a url', () => {
+    const value = '”https://example.com/1″'
+    const expected = 'https://example.com/1'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop percent-encoded quotes around a url', () => {
+    const value = '%22https://example.com/a%22'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop percent-encoded curly quotes around a url', () => {
+    const value = '%E2%80%9Dhttps://example.com/a%E2%80%9D'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop quotes around a url with an encoded colon', () => {
+    const value = '%E2%80%9Dhttps%3A//example.com/a%E2%80%9D'
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop quotes around a scheme-relative url', () => {
+    const value = '"//example.com/a"'
+    const baseUrl = 'https://example.org/blog/post'
+    const expected = '//example.com/a'
+
+    expect(repairUrl(value, baseUrl)).toBe(expected)
+  })
+
+  it('should drop a closing quote with the slash of a self-closing tag', () => {
+    const value = '”https://example.com/a.png”/'
+    const expected = 'https://example.com/a.png'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should keep a url with only an opening quote', () => {
+    const value = '"https://example.com/a'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a url with only a closing quote', () => {
+    const value = 'https://example.com/a"'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a quoted url with a quote inside', () => {
+    const value = '"https://example.com/a?href=" + url + "&b=1"'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep a quoted url with an encoded quote inside', () => {
+    const value = '%22https://example.com/a%22%20title=%22A%22'
+
+    expect(repairUrl(value)).toBe(value)
+  })
+
+  it('should keep quotes around a relative path', () => {
+    const value = '"images/a.png"'
+    const baseUrl = 'https://example.org/blog/post'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
+  it('should drop a long run of backslashes in front of both quotes around a url', () => {
+    const value = `${'\\'.repeat(200_000)}"https://example.com/a${'\\'.repeat(200_000)}"`
+    const expected = 'https://example.com/a'
+
+    expect(repairUrl(value)).toBe(expected)
+  })
+
+  it('should drop quotes around a url with a long run of backslashes inside', () => {
+    const value = `"https://example.com/${'\\'.repeat(200_000)}a"`
+
+    expect(repairUrl(value)).toBe(`https://example.com/${'\\'.repeat(200_000)}a`)
+  })
+
   it('should repair a scheme with a semicolon for its colon', () => {
     const value = 'https;//example.com/a'
     const baseUrl = 'https://example.org/blog/post'
@@ -8287,7 +8424,7 @@ describe('repairUrl then resolveUrl on random strings', () => {
     'http', 'https', 'feed:', 'htp', 'httpss', 'tps', 'hp', ':', '//', '/', '///', '.', '..', '...',
     'www.', 'www', 'example', '.com', 'a', '?', '&', '&amp;', '&amp;amp;', '&#38;', '=', '#', '%20',
     '%2F', '%3A%2F%2F', '3A2F2F', ' ', '\t', '\n', '\u00a0', '\u0001', '@', 'x=1', 'url=', '-', ':80', 'é', '[',
-    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", ';', 'mailto:', 'localhost', '10.0.0.1', '(s)',
+    ']', '\\', '\\/', '\\u0026', '\\u003d', '\\u00e9', '\\x26', '¥', '¥u0026', '+', '%', ',', ')', "'", '"', '\\"', '”', '″', '%22', '%E2%80%9D', ';', 'mailto:', 'localhost', '10.0.0.1', '(s)',
     'http://example.com/', '//example.com/', 'http//example.com/',
   ]
 

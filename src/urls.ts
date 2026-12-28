@@ -1160,8 +1160,11 @@ const trimPairValue = (pair: string, regex: RegExp): string => {
   return `${pair.slice(0, equalsIndex + 1)}${value}`
 }
 
+// The start of an absolute url, its colon plain, escaped or missing.
+const urlScheme = String.raw`https?(?:\\?:|%3a|//)|${feedSchemes.join('|')}`
+
 const invisibleLeadRegex = /* @__PURE__ */ new RegExp(
-  `^(?:${invisibleClass}|${encodedInvisible})+(?=https?(?:\\\\?:|%3a|//)|${feedSchemes.join('|')})`,
+  `^(?:${invisibleClass}|${encodedInvisible})+(?=${urlScheme})`,
   'iu',
 )
 
@@ -1341,6 +1344,31 @@ const escapedSchemeRegex = /^(?:https?:\/\/)?https?\\?:(?:\\\/|\\u002f){2}/i
 const escapedPunctuationRegex = /\\([^0-9A-Za-z])/g
 const escapedCodeUnitRegex = /\\u([0-9A-Fa-f]{4})/g
 
+// A quote mark or a prime, plain or as a percent escape. An editor that curls quotes ends a pair
+// with a prime behind a digit, as in `”https://example.com/1″`.
+const quoteMark = `["'“”„‘’′″]|%22|%27|%e2%80%(?:9[89cde]|b[23])`
+const quoteMarkRegex = /* @__PURE__ */ new RegExp(quoteMark, 'i')
+const openingQuoteRegex = /* @__PURE__ */ new RegExp(
+  String.raw`^\\*(?:${quoteMark})(?=${urlScheme}|//)`,
+  'i',
+)
+// The slash of a self-closing tag joins the value of an attribute that curly quotes leave unquoted.
+const closingQuoteRegex = /* @__PURE__ */ new RegExp(`(?:${quoteMark})/?$`, 'i')
+const trailingBackslashesRegex = /(?<!\\)\\+$/
+
+// Markup escaped twice, or written with curly quotes, leaves its quotes in the attribute value, as
+// in `"https://example.com/a"`. One with another quote inside stays, since it can be cut out of a
+// longer piece of markup.
+const dropWrappingQuotes = (url: string): string => {
+  if (!openingQuoteRegex.test(url) || !closingQuoteRegex.test(url)) {
+    return url
+  }
+
+  const inner = url.replace(openingQuoteRegex, '').replace(closingQuoteRegex, '')
+
+  return quoteMarkRegex.test(inner) ? url : inner.replace(trailingBackslashesRegex, '')
+}
+
 // A character left as a JSON or script escape in a url whose slashes are plain, as in
 // `?w=300\u0026h=200` or `?w=300\x26h=200`. Past 7F a `\xNN` is a byte of an unknown encoding.
 // Shift_JIS shows a backslash as a yen sign, and some texts keep that sign.
@@ -1426,6 +1454,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
 
   repairedUrl = decodeReferences(repairedUrl)
   repairedUrl = trimUrlStart(repairedUrl)
+  repairedUrl = dropWrappingQuotes(repairedUrl)
 
   // INFO: An invisible character at the end of a path, as in `/about%20`, stays. On a link to another
   // site it is nearly always a paste mistake, but a site also publishes its own pages under such
