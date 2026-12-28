@@ -28,6 +28,7 @@ export {
   parseCacheMaxAge,
   parseContentTypeCharset,
   parseLinkHeader,
+  parseLocation,
   parseRateLimitRemaining,
   parseRateLimitReset,
   parseRetryAfter,

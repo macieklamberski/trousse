@@ -4,6 +4,7 @@ import { isAnyOf } from './matching.js'
 import { trimString } from './strings.js'
 import type { HeaderLink } from './types/headers.js'
 import type { Nullish } from './types/is.js'
+import { parseHttpUrl, toPercentEscape } from './urls.js'
 
 // A quote opens a string only after `=`. The string takes every separator and escaped quote in it,
 // and one left open takes the rest.
@@ -30,6 +31,9 @@ const leadingNumberRegex = /^\s*([+-]?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/i
 // A value that starts like a date: `Sun, 27 Dec`, `2026-12-27`, `12/27/2026` or `27 Dec 2026`. Any
 // other value stays out of the date parser, which reads `60;` as a year.
 const dateRegex = /^\s*(?:[a-z]|\d+[-/]\d|\d+[- ][a-z]+[- ]\d)/i
+
+// Each of these characters is one raw byte of the header.
+const rawByteRegex = /[\x80-\xff]/g
 
 // The timestamp of September 2001. A smaller number is a delay, not a time.
 const minTimestampSeconds = 1_000_000_000
@@ -112,6 +116,16 @@ export const parseLinkHeader = (value: Nullish<string>): Array<HeaderLink> => {
   }
 
   return links
+}
+
+// The http or https URL a Location header redirects to. A runtime gives each raw byte of a header as
+// one character, so a byte is escaped as it was sent, before the URL parser encodes it as a letter.
+// See: https://fetch.spec.whatwg.org/#concept-response-location-url.
+export const parseLocation = (
+  value: Nullish<string>,
+  requestUrl: string | URL,
+): URL | undefined => {
+  return parseHttpUrl(value?.replace(rawByteRegex, toPercentEscape), requestUrl)
 }
 
 // Seconds to wait from a Retry-After header. A time already past is 0, and so is a negative number.
