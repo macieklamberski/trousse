@@ -24,6 +24,7 @@ export {
   webImageExtensions,
   webVideoExtensions,
 } from '../files.js'
+export { parseLinkHeader } from '../headers.js'
 export {
   composeUrlHooks,
   parseBuiltUrl,
@@ -80,6 +81,7 @@ export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
 export { callQuietly, ignoreSettlement } from '../promises.js'
 export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
+export type { HeaderLink } from '../types/headers.js'
 export type {
   AnswerFor,
   BuiltUrl,
