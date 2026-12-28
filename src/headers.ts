@@ -8,9 +8,10 @@ import { parseHttpUrl, toPercentEscape } from './urls.js'
 
 // A quote opens a string only after `=`. The string takes every separator and escaped quote in it,
 // and one left open takes the rest.
-// A target takes no `<`, or a run of them would be scanned again from each comma.
+// Outside a string a `<` starts the next link, as some servers leave out the comma between two.
+// A target takes no `<`, or a run of them would be scanned again from each one.
 const linkRegex =
-  /(?:^|,)\s*<(?<target>[^<>]*)>(?<parameters>(?:[^,=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)*)/g
+  /<(?<target>[^<>]*)>(?<parameters>(?:[^,=<]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)*)/g
 const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g

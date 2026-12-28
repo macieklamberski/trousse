@@ -151,6 +151,30 @@ describe('parseLinkHeader', () => {
     expect(parseLinkHeader(value)).toEqual(expected)
   })
 
+  it('should return both links when the comma between them is missing', () => {
+    const value = '</hub> </feed>; rel="self"'
+    const expected: Array<HeaderLink> = [{ target: '/hub' }, { target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should return the link after a parameter with no comma behind it', () => {
+    const value = '</hub>; rel="hub" </feed>; rel="self"'
+    const expected: Array<HeaderLink> = [
+      { target: '/hub', rel: 'hub' },
+      { target: '/feed', rel: 'self' },
+    ]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should ignore angle brackets inside a quoted value', () => {
+    const value = '</feed>; title="a <b> c"; rel="self"'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
   it('should ignore a link inside a quoted value', () => {
     const value = '</feed>; title="News, </other>; rel=hub"; rel="self"'
     const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
