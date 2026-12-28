@@ -54,6 +54,27 @@ const nonYearDigitsRegex = /^\s*(\d{1,3}|\d{5,})\s*$/
 const trailingOffsetRegex = /[+-]\d{2}:?\d{2}\s*$/
 const digitRegex = /\d/
 
+// Text put after a date to see whether the date takes its year from it. The `1` is the day of a
+// date with a single number, such as `Item 5`, which reads as the month May.
+const addedYears = [' 2004', ' 1 2004']
+
+// Date fills a missing year in as 2001 in Bun and Node and as 2000 in Safari, and a timezone offset
+// moves that by one at most. An added year changes such a date. Next to a written year it changes
+// nothing or makes the date invalid.
+const hasFilledInYear = (value: string, date: Date): boolean => {
+  const year = date.getFullYear()
+
+  if (year < 1999 || year > 2002) {
+    return false
+  }
+
+  return addedYears.some((addedYear) => {
+    const dated = new Date(value + addedYear)
+
+    return isValidDate(dated) && dated.getTime() !== date.getTime()
+  })
+}
+
 export const coerceDate = (value: unknown): Date | undefined => {
   if (isValidDate(value)) {
     return value
@@ -74,7 +95,11 @@ export const coerceDate = (value: unknown): Date | undefined => {
   if (isNumber(value) || isNonEmptyString(value)) {
     const date = new Date(value)
 
-    return !isValidDate(date) ? undefined : date
+    if (!isValidDate(date) || (isString(value) && hasFilledInYear(value, date))) {
+      return
+    }
+
+    return date
   }
 }
 

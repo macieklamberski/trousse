@@ -290,6 +290,90 @@ describe('coerceDate', () => {
     expect(coerceDate(value)).toEqual(expected)
   })
 
+  const yearlessStrings: Array<string> = [
+    'Dec 25',
+    '25 December',
+    'Dec 01',
+    'Feb 29',
+    'Friday, April 5',
+    '02/14',
+    '02-14',
+    'Dec 25 (2024)',
+    'Fri, 05 Apr 10:00:00 GMT',
+    'Fri Apr 05 10:00:00',
+    'Fri, 05 Apr 10:00:00 +0200',
+    'Fri, 05 Apr 10:00:00 +2001',
+    'Dec 25 20:01',
+    'Dec 25, 10:00 PM',
+    'Jan 1 00:00 +1400', // Reads as the last day of 2000
+    'Dec 31 23:00 -1100', // Reads as the first day of 2002
+    'Item 5', // Reads as May 1
+  ]
+
+  it.each(yearlessStrings)('should return undefined for the string %s with no year', (value) => {
+    expect(coerceDate(value)).toBeUndefined()
+  })
+
+  const april5In2001Strings: Array<string> = [
+    'Thu, 05 Apr 2001 10:00:00 GMT',
+    '05 Apr 01 10:00:00 GMT',
+    'Thu Apr 5 10:00:00 GMT 2001',
+    'April 5, 2001 10:00 GMT',
+    '2001 Apr 5 10:00 GMT',
+    '5-Apr-2001 10:00 GMT',
+    '04/05/01 10:00 GMT',
+    '2001/04/05 10:00 GMT',
+    '2001-04-05 10:00:00 UTC',
+    '2001-04-05T10:00:00Z',
+    '2001-04-05T12:00:00+02:00',
+    'Thu Apr 05 2001 12:00:00 GMT+0200 (CEST)',
+  ]
+
+  it.each(april5In2001Strings)('should parse %s with the year 2001 written', (value) => {
+    const expected = new Date('2001-04-05T10:00:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
+  const april2001Strings: Array<string> = [
+    '2001-04',
+    '2001/04 GMT',
+    'April 2001 GMT',
+    '2001 Apr GMT',
+  ]
+
+  it.each(april2001Strings)('should parse %s with no day', (value) => {
+    const expected = new Date('2001-04-01T00:00:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
+  const otherYearStrings: Array<[string, string]> = [
+    ['Fri, 05 Apr 2024 10:00:00 GMT', '2024-04-05T10:00:00Z'],
+    ['05 Apr 24 10:00:00 GMT', '2024-04-05T10:00:00Z'],
+    ['Dec 25, 2024 GMT', '2024-12-25T00:00:00Z'],
+    ['12/25/24 GMT', '2024-12-25T00:00:00Z'],
+    ['April 2024 GMT', '2024-04-01T00:00:00Z'],
+    ['2024-04', '2024-04-01T00:00:00Z'],
+    ['0005', '0005-01-01T00:00:00Z'],
+    ['0004-05', '0004-05-01T00:00:00Z'],
+    ['0999-01-01', '0999-01-01T00:00:00Z'],
+    ['+012024-01-01T00:00:00Z', '+012024-01-01T00:00:00Z'],
+  ]
+
+  it.each(otherYearStrings)('should parse %s with another year written', (value, date) => {
+    const expected = new Date(date)
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
+  it('should parse a timestamp in 2001', () => {
+    const value = 986464800000
+    const expected = new Date('2001-04-05T10:00:00Z')
+
+    expect(coerceDate(value)).toEqual(expected)
+  })
+
   it('should return undefined for boolean, object, array', () => {
     expect(coerceDate(true)).toBeUndefined()
     expect(coerceDate({ date: '2026-01-01' })).toBeUndefined()
