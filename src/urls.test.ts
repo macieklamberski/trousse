@@ -63,7 +63,7 @@ import {
   upgradeScheme,
 } from './urls.js'
 
-const blogspotRegex = /^blogspot\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/
+const blogsRegex = /^blogs\.example\.(?:com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$/
 const blogExampleRegex = /^blog\.example\.com$/
 const optionalBlogRegex = /^(?:blog\.)?example\.com$/
 const emojiPathRegex = /^\/emoji\//
@@ -256,48 +256,48 @@ describe('isHostOf', () => {
   })
 
   it('should match a host by a pattern', () => {
-    const value = 'https://blogspot.com.br/'
+    const value = 'https://blogs.example.com.br/'
 
-    expect(isHostOf(value, blogspotRegex)).toBe(true)
+    expect(isHostOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match a host by a pattern in a list with strings', () => {
-    const value = 'https://blogspot.co.uk/'
+    const value = 'https://blogs.example.co.uk/'
 
-    expect(isHostOf(value, ['example.com', blogspotRegex])).toBe(true)
+    expect(isHostOf(value, ['example.com', blogsRegex])).toBe(true)
   })
 
   it('should match a host by a string in a list with patterns', () => {
     const value = 'https://example.com/'
 
-    expect(isHostOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+    expect(isHostOf(value, [blogsRegex, 'example.com'])).toBe(true)
   })
 
   it('should not match a subdomain by a pattern', () => {
-    const value = 'https://alice.blogspot.de/'
+    const value = 'https://alice.blogs.example.de/'
 
-    expect(isHostOf(value, blogspotRegex)).toBe(false)
+    expect(isHostOf(value, blogsRegex)).toBe(false)
   })
 
   it('should not match a www host by a pattern', () => {
-    const value = 'https://www.blogspot.de/'
+    const value = 'https://www.blogs.example.de/'
 
-    expect(isHostOf(value, blogspotRegex)).toBe(false)
+    expect(isHostOf(value, blogsRegex)).toBe(false)
   })
 
   it('should match a pattern against an uppercase hostname', () => {
-    const value = 'javascript://BLOGSPOT.DE/'
+    const value = 'javascript://BLOGS.EXAMPLE.DE/'
 
-    expect(isHostOf(value, blogspotRegex)).toBe(true)
+    expect(isHostOf(value, blogsRegex)).toBe(true)
   })
 
   it('should return false for invalid URLs with a pattern', () => {
-    expect(isHostOf('not a url', blogspotRegex)).toBe(false)
+    expect(isHostOf('not a url', blogsRegex)).toBe(false)
   })
 
   it('should match a global pattern on every call', () => {
-    const value = 'https://blogspot.de/'
-    const globalRegex = /^blogspot\.de$/g
+    const value = 'https://blogs.example.de/'
+    const globalRegex = /^blogs\.example\.de$/g
 
     expect(isHostOf(value, globalRegex)).toBe(true)
     expect(isHostOf(value, globalRegex)).toBe(true)
@@ -333,9 +333,9 @@ describe('isHostOf', () => {
 
 describe('isSubdomainOf', () => {
   it('should match a regex parent of a host of 200000 labels', () => {
-    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+    const value = `https://${'a.'.repeat(200000)}blogs.example.de/`
 
-    expect(isSubdomainOf(value, [blogspotRegex])).toBe(true)
+    expect(isSubdomainOf(value, [blogsRegex])).toBe(true)
   })
 
   it('should match a subdomain of a domain written in Unicode', () => {
@@ -400,72 +400,72 @@ describe('isSubdomainOf', () => {
   })
 
   it('should match a subdomain by a pattern', () => {
-    const value = 'https://alice.blogspot.com.br/'
+    const value = 'https://alice.blogs.example.com.br/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match a nested subdomain by a pattern', () => {
-    const value = 'https://a.b.blogspot.de/'
+    const value = 'https://a.b.blogs.example.de/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match a www subdomain by a pattern', () => {
-    const value = 'https://www.blogspot.de/'
+    const value = 'https://www.blogs.example.de/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match a subdomain by a pattern in a list with strings', () => {
-    const value = 'https://alice.blogspot.co.uk/'
+    const value = 'https://alice.blogs.example.co.uk/'
 
-    expect(isSubdomainOf(value, ['example.com', blogspotRegex])).toBe(true)
+    expect(isSubdomainOf(value, ['example.com', blogsRegex])).toBe(true)
   })
 
   it('should match a subdomain by a string in a list with patterns', () => {
     const value = 'https://alice.example.com/'
 
-    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+    expect(isSubdomainOf(value, [blogsRegex, 'example.com'])).toBe(true)
   })
 
   it('should match an uppercase hostname by a string in a list with patterns', () => {
     const value = 'javascript://ALICE.EXAMPLE.COM/'
 
-    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+    expect(isSubdomainOf(value, [blogsRegex, 'example.com'])).toBe(true)
   })
 
   it('should not match the bare domain by a string in a list with patterns', () => {
     const value = 'https://example.com/'
 
-    expect(isSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(false)
+    expect(isSubdomainOf(value, [blogsRegex, 'example.com'])).toBe(false)
   })
 
   it('should not match the bare domain by a pattern', () => {
-    const value = 'https://blogspot.com.br/'
+    const value = 'https://blogs.example.com.br/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(false)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(false)
   })
 
   it('should not match a pattern against part of a label', () => {
-    const value = 'https://myblogspot.de/'
+    const value = 'https://myblogs.example.de/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(false)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(false)
   })
 
   it('should match a pattern against an uppercase hostname', () => {
-    const value = 'javascript://ALICE.BLOGSPOT.DE/'
+    const value = 'javascript://ALICE.BLOGS.EXAMPLE.DE/'
 
-    expect(isSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should return false for invalid URLs with a pattern', () => {
-    expect(isSubdomainOf('not a url', blogspotRegex)).toBe(false)
+    expect(isSubdomainOf('not a url', blogsRegex)).toBe(false)
   })
 
   it('should match a global pattern on every call', () => {
-    const value = 'https://alice.blogspot.de/'
-    const globalRegex = /^blogspot\.de$/g
+    const value = 'https://alice.blogs.example.de/'
+    const globalRegex = /^blogs\.example\.de$/g
 
     expect(isSubdomainOf(value, globalRegex)).toBe(true)
     expect(isSubdomainOf(value, globalRegex)).toBe(true)
@@ -550,33 +550,33 @@ describe('isHostOrSubdomainOf', () => {
   })
 
   it('should match the bare domain by a pattern', () => {
-    const value = 'https://blogspot.com.br/'
+    const value = 'https://blogs.example.com.br/'
 
-    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isHostOrSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match a subdomain by a pattern', () => {
-    const value = 'https://alice.blogspot.com.br/'
+    const value = 'https://alice.blogs.example.com.br/'
 
-    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(true)
+    expect(isHostOrSubdomainOf(value, blogsRegex)).toBe(true)
   })
 
   it('should match by a pattern in a list with strings', () => {
-    const value = 'https://alice.blogspot.de/'
+    const value = 'https://alice.blogs.example.de/'
 
-    expect(isHostOrSubdomainOf(value, ['example.com', blogspotRegex])).toBe(true)
+    expect(isHostOrSubdomainOf(value, ['example.com', blogsRegex])).toBe(true)
   })
 
   it('should match the bare domain by a string in a list with patterns', () => {
     const value = 'https://example.com/'
 
-    expect(isHostOrSubdomainOf(value, [blogspotRegex, 'example.com'])).toBe(true)
+    expect(isHostOrSubdomainOf(value, [blogsRegex, 'example.com'])).toBe(true)
   })
 
   it('should not match another domain by a pattern', () => {
-    const value = 'https://myblogspot.de/'
+    const value = 'https://myblogs.example.de/'
 
-    expect(isHostOrSubdomainOf(value, blogspotRegex)).toBe(false)
+    expect(isHostOrSubdomainOf(value, blogsRegex)).toBe(false)
   })
 })
 
@@ -719,9 +719,9 @@ describe('isDeadHref', () => {
 
 describe('getSubdomain', () => {
   it('should read the label in front of a regex parent of a host of 200000 labels', () => {
-    const value = `https://${'a.'.repeat(200000)}blogspot.de/`
+    const value = `https://${'a.'.repeat(200000)}blogs.example.de/`
 
-    const subdomain = getSubdomain(value, [blogspotRegex])
+    const subdomain = getSubdomain(value, [blogsRegex])
 
     expect(subdomain?.length).toBe(399999)
   })
@@ -743,13 +743,14 @@ describe('getSubdomain', () => {
   })
 
   it('should return the lowercased label', () => {
-    expect(getSubdomain('https://Alice.Podbean.com/', 'PODBEAN.com')).toBe('alice')
+    expect(getSubdomain('https://Alice.Example.com/', 'EXAMPLE.com')).toBe('alice')
   })
 
   it('should use the first domain in a list that matches', () => {
-    expect(getSubdomain('https://alice.blog.fc2.com/', ['fc2.com', 'blog.fc2.com'])).toBe(
-      'alice.blog',
-    )
+    const value = 'https://alice.blog.example.com/'
+    const expected = 'alice.blog'
+
+    expect(getSubdomain(value, ['example.com', 'blog.example.com'])).toBe(expected)
   })
 
   it('should accept a URL instance', () => {
@@ -757,7 +758,7 @@ describe('getSubdomain', () => {
   })
 
   it('should lowercase the hostname of a URL with another scheme', () => {
-    expect(getSubdomain('javascript://BLOG.EXBLOG.JP/', 'exblog.jp')).toBe('blog')
+    expect(getSubdomain('javascript://BLOG.EXAMPLE.JP/', 'example.jp')).toBe('blog')
   })
 
   it('should return undefined for the bare domain', () => {
@@ -778,17 +779,17 @@ describe('getSubdomain', () => {
   })
 
   it('should return the label in front of a domain matched by a pattern', () => {
-    const value = 'https://alice.blogspot.com.br/'
+    const value = 'https://alice.blogs.example.com.br/'
     const expected = 'alice'
 
-    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+    expect(getSubdomain(value, blogsRegex)).toBe(expected)
   })
 
   it('should return every label in front of a domain matched by a pattern', () => {
-    const value = 'https://a.b.blogspot.de/'
+    const value = 'https://a.b.blogs.example.de/'
     const expected = 'a.b'
 
-    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+    expect(getSubdomain(value, blogsRegex)).toBe(expected)
   })
 
   it('should return the label in front of the longest domain a pattern matches', () => {
@@ -799,17 +800,17 @@ describe('getSubdomain', () => {
   })
 
   it('should return www in front of a domain matched by a pattern', () => {
-    const value = 'https://www.blogspot.de/'
+    const value = 'https://www.blogs.example.de/'
     const expected = 'www'
 
-    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+    expect(getSubdomain(value, blogsRegex)).toBe(expected)
   })
 
   it('should return the lowercased label in front of a domain matched by a pattern', () => {
-    const value = 'javascript://Alice.BLOGSPOT.DE/'
+    const value = 'javascript://Alice.BLOGS.EXAMPLE.DE/'
     const expected = 'alice'
 
-    expect(getSubdomain(value, blogspotRegex)).toBe(expected)
+    expect(getSubdomain(value, blogsRegex)).toBe(expected)
   })
 
   it('should use the first string in a list with patterns that matches', () => {
@@ -827,46 +828,46 @@ describe('getSubdomain', () => {
   })
 
   it('should skip a string that does not match for a later pattern', () => {
-    const value = 'https://alice.blogspot.de/'
+    const value = 'https://alice.blogs.example.de/'
     const expected = 'alice'
 
-    expect(getSubdomain(value, ['example.com', blogspotRegex])).toBe(expected)
+    expect(getSubdomain(value, ['example.com', blogsRegex])).toBe(expected)
   })
 
   it('should skip a pattern that does not match for a later string', () => {
     const value = 'https://alice.blog.example.com/'
     const expected = 'alice.blog'
 
-    expect(getSubdomain(value, [blogspotRegex, 'example.com'])).toBe(expected)
+    expect(getSubdomain(value, [blogsRegex, 'example.com'])).toBe(expected)
   })
 
   it('should read a string after a pattern case-insensitively', () => {
     const value = 'https://alice.example.com/'
     const expected = 'alice'
 
-    expect(getSubdomain(value, [blogspotRegex, 'EXAMPLE.com'])).toBe(expected)
+    expect(getSubdomain(value, [blogsRegex, 'EXAMPLE.com'])).toBe(expected)
   })
 
   it('should return undefined for the bare domain matched by a pattern', () => {
-    const value = 'https://blogspot.com.br/'
+    const value = 'https://blogs.example.com.br/'
 
-    expect(getSubdomain(value, blogspotRegex)).toBeUndefined()
+    expect(getSubdomain(value, blogsRegex)).toBeUndefined()
   })
 
   it('should return undefined for a pattern matching part of a label', () => {
-    const value = 'https://myblogspot.de/'
+    const value = 'https://myblogs.example.de/'
 
-    expect(getSubdomain(value, blogspotRegex)).toBeUndefined()
+    expect(getSubdomain(value, blogsRegex)).toBeUndefined()
   })
 
   it('should return undefined for invalid URLs with a pattern', () => {
-    expect(getSubdomain('not a url', blogspotRegex)).toBeUndefined()
+    expect(getSubdomain('not a url', blogsRegex)).toBeUndefined()
   })
 
   it('should read a global pattern on every call', () => {
-    const value = 'https://alice.blogspot.de/'
+    const value = 'https://alice.blogs.example.de/'
     const expected = 'alice'
-    const globalRegex = /^blogspot\.de$/g
+    const globalRegex = /^blogs\.example\.de$/g
 
     expect(getSubdomain(value, globalRegex)).toBe(expected)
     expect(getSubdomain(value, globalRegex)).toBe(expected)
@@ -964,14 +965,14 @@ describe('decodePercent', () => {
   })
 
   it('should keep a percent sign without two hex digits', () => {
-    const value = 'https://www.sweetwater.com/store/search.php?s=ultimate%ears'
+    const value = 'https://www.example.com/store/search.php?s=ultimate%ears'
 
     expect(decodePercent(value)).toBe(value)
   })
 
   it('should keep the bytes of a Windows-1251 path', () => {
-    const value = 'http%3A%2F%2Fru.wikipedia.org%2Fwiki%2F%C0%EC%E2%F0%EE%F1%E8%E9'
-    const expected = 'http://ru.wikipedia.org/wiki/%C0%EC%E2%F0%EE%F1%E8%E9'
+    const value = 'http%3A%2F%2Fru.example.org%2Fwiki%2F%C0%EC%E2%F0%EE%F1%E8%E9'
+    const expected = 'http://ru.example.org/wiki/%C0%EC%E2%F0%EE%F1%E8%E9'
 
     expect(decodePercent(value)).toBe(expected)
   })
@@ -2197,7 +2198,7 @@ describe('fixMalformedScheme', () => {
   const encodedSpaceCases: Array<[string, string]> = [
     ['http://%20www.example.com/coop', 'http://www.example.com/coop'],
     ['http://%C2%A0example.com/', 'http://example.com/'],
-    ['http://%20https://itunes.apple.com/app/id1230', 'https://itunes.apple.com/app/id1230'],
+    ['http://%20https://apps.example.com/app/id1230', 'https://apps.example.com/app/id1230'],
     ['http://%20https//www.example.com/store/', 'https://www.example.com/store/'],
     ['http://%20%20example.com', 'http://example.com'],
   ]
@@ -2404,12 +2405,12 @@ describe('fixMalformedScheme', () => {
   })
 
   const schemeLikeHostnameUrls: Array<string> = [
-    'https://tp.srgssr.ch/p/srf/embed',
-    'https://ps.w.org/plugin/icon.png',
-    'http://tp.media/x',
-    'https://tps.org/a',
+    'https://tp.example.com/p/embed',
+    'https://ps.example.com/plugin/icon.png',
+    'http://tp.example/x',
+    'https://tps.example/a',
     'https://https.example.com/feed',
-    'tp.media/x',
+    'tp.example/x',
     'https://ps.tp.example.com/a',
   ]
 
@@ -4192,9 +4193,9 @@ describe('resolveUrl', () => {
   })
 
   it('should resolve a scheme with a single slash against the base host', () => {
-    const value = 'https:/vimeo.com/1'
+    const value = 'https:/example.org/1'
     const base = 'https://example.com/a/'
-    const expected = 'https://example.com/vimeo.com/1'
+    const expected = 'https://example.com/example.org/1'
 
     expect(resolveUrl(value, base)).toBe(expected)
   })
@@ -4730,7 +4731,7 @@ describe('repairUrl', () => {
     'notes.txt',
     '192.168.1.1/feed',
     'localhost:3000/feed',
-    ',ccam.cc/feed',
+    ',example.com/feed',
   ]
 
   it.each(noBaseNonHostValues)('should keep %s as written with no base', (value) => {
@@ -5694,19 +5695,19 @@ describe('repairUrl', () => {
 
   describe('hostname labels spelled like schemes', () => {
     it('should keep a label that is a suffix of https', () => {
-      const value = 'https://tp.srgssr.ch/p/srf/embed'
+      const value = 'https://tp.example.com/p/embed'
 
       expect(repairUrl(value)).toBe(value)
     })
 
     it('should keep an apex domain spelled like a scheme', () => {
-      const value = 'https://tps.org/a'
+      const value = 'https://tps.example/a'
 
       expect(repairUrl(value)).toBe(value)
     })
 
     it('should not downgrade https to http', () => {
-      const value = 'https://tp.media/x'
+      const value = 'https://tp.example/x'
 
       expect(repairUrl(value)).toBe(value)
     })
@@ -5730,7 +5731,7 @@ describe('collapseSlashRuns', () => {
   })
 
   it('should keep a url carried in the path', () => {
-    const value = 'https://web.archive.org/web/2020/https://example.com/a'
+    const value = 'https://archive.example.com/web/2020/https://example.com/a'
 
     expect(collapseSlashRuns(value)).toBe(value)
   })
@@ -6213,8 +6214,8 @@ describe('normalizeUrl', () => {
 
   describe('tracking parameter stripping', () => {
     it('should keep tracking parameters with default options', () => {
-      const value = 'https://example.com/feed?utm_source=twitter&fbclid=abc&id=123'
-      const expected = 'example.com/feed?fbclid=abc&id=123&utm_source=twitter'
+      const value = 'https://example.com/feed?utm_source=newsletter&fbclid=abc&id=123'
+      const expected = 'example.com/feed?fbclid=abc&id=123&utm_source=newsletter'
 
       expect(normalizeUrl(value, defaultOptions)).toBe(expected)
     })
@@ -6243,7 +6244,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should strip uppercase tracking parameters', () => {
-      const value = 'https://example.com/feed?UTM_SOURCE=twitter&FBCLID=abc&id=123'
+      const value = 'https://example.com/feed?UTM_SOURCE=newsletter&FBCLID=abc&id=123'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source', 'fbclid'],
@@ -6254,7 +6255,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should strip mixed case tracking parameters', () => {
-      const value = 'https://example.com/feed?Utm_Source=twitter&FbClId=abc&id=123'
+      const value = 'https://example.com/feed?Utm_Source=newsletter&FbClId=abc&id=123'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source', 'fbclid'],
@@ -6276,7 +6277,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should strip params and lowercase remaining query together', () => {
-      const value = 'https://example.com/feed?UTM_Source=Twitter&Format=RSS'
+      const value = 'https://example.com/feed?UTM_Source=Newsletter&Format=RSS'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source'],
@@ -6288,7 +6289,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should strip empty query left after stripping all params', () => {
-      const value = 'https://example.com/feed?utm_source=twitter'
+      const value = 'https://example.com/feed?utm_source=newsletter'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source'],
@@ -6299,7 +6300,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should preserve raw encoding of the params it keeps', () => {
-      const value = 'https://example.com/feed?utm_source=twitter&path=a/b&when=12:00'
+      const value = 'https://example.com/feed?utm_source=newsletter&path=a/b&when=12:00'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source'],
@@ -6310,7 +6311,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should drop a trailing separator left by stripping', () => {
-      const value = 'https://example.com/feed?id=1&utm_source=twitter&'
+      const value = 'https://example.com/feed?id=1&utm_source=newsletter&'
       const options = { stripQueryParams: ['utm_source'] }
       const expected = 'https://example.com/feed?id=1'
 
@@ -6318,7 +6319,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should drop a doubled separator left by stripping', () => {
-      const value = 'https://example.com/feed?id=1&&utm_source=twitter'
+      const value = 'https://example.com/feed?id=1&&utm_source=newsletter'
       const options = { stripQueryParams: ['utm_source'] }
       const expected = 'https://example.com/feed?id=1'
 
@@ -6326,7 +6327,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should keep a valueless param that is not stripped', () => {
-      const value = 'https://example.com/feed?utm_source=twitter&atom'
+      const value = 'https://example.com/feed?utm_source=newsletter&atom'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source'],
@@ -6337,7 +6338,7 @@ describe('normalizeUrl', () => {
     })
 
     it('should match a param for stripping by its decoded key', () => {
-      const value = 'https://example.com/feed?utm%5Fsource=twitter&id=123'
+      const value = 'https://example.com/feed?utm%5Fsource=newsletter&id=123'
       const options = {
         ...defaultOptions,
         stripQueryParams: ['utm_source'],
@@ -6378,7 +6379,8 @@ describe('normalizeUrl', () => {
     })
 
     it('should keep the raw encoding of the params a function keeps', () => {
-      const value = 'https://example.com/feed?utm_source=twitter&path=a/b&q=caf%c3%a9+au+lait&atom'
+      const value =
+        'https://example.com/feed?utm_source=newsletter&path=a/b&q=caf%c3%a9+au+lait&atom'
       const options: NormalizeOptions = {
         stripQueryParams: (name) => name === 'utm_source',
       }
@@ -6674,16 +6676,15 @@ describe('normalizeUrl', () => {
 
     it('should decode the reserved characters a query value holds as written', () => {
       const value =
-        'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery%3Ayuumei%2F24250483'
-      const expected =
-        'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery:yuumei/24250483'
+        'https://backend.example.com/rss.xml?type=deviation&q=gallery%3Aalice%2F24250483'
+      const expected = 'https://backend.example.com/rss.xml?type=deviation&q=gallery:alice/24250483'
 
       expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
     })
 
     it('should give a query one spelling whichever characters it escapes', () => {
-      const escaped = 'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20%28spv%29%21%2A'
-      const raw = 'https://x.blogs.sapo.pt/data/rss?tag=ponto+verde+(spv)!*'
+      const escaped = 'https://x.example.com/data/rss?tag=ponto%20verde%20%28spv%29%21%2A'
+      const raw = 'https://x.example.com/data/rss?tag=ponto+verde+(spv)!*'
 
       expect(normalizeUrl(escaped, { normalizeEncoding: true })).toBe(
         normalizeUrl(raw, { normalizeEncoding: true }),
@@ -7187,7 +7188,7 @@ describe('isHostname', () => {
   })
 
   it('should reject a comma in a label', () => {
-    expect(isHostname(',ccam.cc')).toBe(false)
+    expect(isHostname(',example.com')).toBe(false)
   })
 
   it('should reject a space in a label', () => {
@@ -7468,10 +7469,10 @@ describe('createUrlSpellings', () => {
   })
 
   it('should spell a reserved character in the query both written and escaped', () => {
-    const value = 'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery:yuumei/24250483'
+    const value = 'https://backend.example.com/rss.xml?type=deviation&q=gallery:alice/24250483'
 
     expect(createUrlSpellings(value)).toContain(
-      'https://backend.deviantart.com/rss.xml?type=deviation&q=gallery%3Ayuumei%2F24250483',
+      'https://backend.example.com/rss.xml?type=deviation&q=gallery%3Aalice%2F24250483',
     )
   })
 
@@ -7517,18 +7518,18 @@ describe('createUrlSpellings', () => {
   })
 
   it('should spell a raw query in the strict form a handler stores', () => {
-    const value = 'https://alice.blogs.sapo.pt/data/rss?tag=fim%20(de)%20ano!'
+    const value = 'https://alice.example.com/data/rss?tag=fim%20(de)%20ano!'
 
     expect(createUrlSpellings(value)).toContain(
-      'https://alice.blogs.sapo.pt/data/rss?tag=fim%20%28de%29%20ano%21',
+      'https://alice.example.com/data/rss?tag=fim%20%28de%29%20ano%21',
     )
   })
 
   it('should spell an escaped reserved character in the query as written', () => {
-    const value = 'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20%28spv%29'
+    const value = 'https://x.example.com/data/rss?tag=ponto%20verde%20%28spv%29'
 
     expect(createUrlSpellings(value)).toContain(
-      'https://x.blogs.sapo.pt/data/rss?tag=ponto%20verde%20(spv)',
+      'https://x.example.com/data/rss?tag=ponto%20verde%20(spv)',
     )
   })
 })
@@ -7697,30 +7698,30 @@ describe('createUrlVariants', () => {
     expect(createUrlVariants('https://localhost/feed.xml')).toEqual(expected)
   })
 
-  it('should skip the www variant for a platform subdomain', () => {
+  it('should keep the trailing slash variant for a subdomain', () => {
     const expected = [
-      'https://blog.tumblr.com/rss',
-      'https://blog.tumblr.com/rss/',
-      'http://blog.tumblr.com/rss',
-      'http://blog.tumblr.com/rss/',
+      'https://blog.example.com/rss',
+      'https://blog.example.com/rss/',
+      'http://blog.example.com/rss',
+      'http://blog.example.com/rss/',
     ]
 
-    expect(createUrlVariants('https://blog.tumblr.com/rss')).toEqual(expected)
+    expect(createUrlVariants('https://blog.example.com/rss')).toEqual(expected)
   })
 
   it('should keep the www of a subdomain spelled with one', () => {
     const expected = [
-      'https://ncbi.nlm.nih.gov/pubmed',
-      'https://ncbi.nlm.nih.gov/pubmed/',
-      'https://www.ncbi.nlm.nih.gov/pubmed',
-      'https://www.ncbi.nlm.nih.gov/pubmed/',
-      'http://ncbi.nlm.nih.gov/pubmed',
-      'http://ncbi.nlm.nih.gov/pubmed/',
-      'http://www.ncbi.nlm.nih.gov/pubmed',
-      'http://www.ncbi.nlm.nih.gov/pubmed/',
+      'https://journals.library.example.com/articles',
+      'https://journals.library.example.com/articles/',
+      'https://www.journals.library.example.com/articles',
+      'https://www.journals.library.example.com/articles/',
+      'http://journals.library.example.com/articles',
+      'http://journals.library.example.com/articles/',
+      'http://www.journals.library.example.com/articles',
+      'http://www.journals.library.example.com/articles/',
     ]
 
-    expect(createUrlVariants('https://www.ncbi.nlm.nih.gov/pubmed')).toEqual(expected)
+    expect(createUrlVariants('https://www.journals.library.example.com/articles')).toEqual(expected)
   })
 
   it('should keep the www variant for a registered name under a two-label suffix', () => {
@@ -7972,15 +7973,15 @@ describe('isBrandDomainOf', () => {
   })
 
   it('should return true for a brand on a short domain under a country code', () => {
-    const value = 'https://www.ard.de/'
+    const value = 'https://www.abc.de/'
 
-    expect(isBrandDomainOf(value, 'ard')).toBe(true)
+    expect(isBrandDomainOf(value, 'abc')).toBe(true)
   })
 
   it('should return true for a short brand under a two-label country ending', () => {
-    const value = 'https://news.bbc.co.uk/'
+    const value = 'https://news.abc.co.uk/'
 
-    expect(isBrandDomainOf(value, 'bbc')).toBe(true)
+    expect(isBrandDomainOf(value, 'abc')).toBe(true)
   })
 
   it('should read the ending from suffix rules when given', () => {
