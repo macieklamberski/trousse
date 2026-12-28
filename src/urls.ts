@@ -46,9 +46,15 @@ export const parseUrl = (value: Nullish<string | URL>, base?: string | URL): URL
   } catch {}
 }
 
+// A path opening on two slashes names a host, so it is no bare path.
+const barePathRegex = /^\/(?![/\\])/
+
+// The non-empty segments of a URL's path, or of a bare path such as `/a/b`.
 export const getPathSegments = (value: string | URL): Array<string> => {
+  const base = isString(value) && barePathRegex.test(value) ? placeholderBaseUrl : undefined
+
   // biome-ignore lint/plugin/useGetPathSegments: This is getPathSegments.
-  return parseUrl(value)?.pathname.split('/').filter(Boolean) ?? []
+  return parseUrl(value, base)?.pathname.split('/').filter(Boolean) ?? []
 }
 
 // The origin a url can be rebuilt on. A url with no host, such as `javascript:/@user/123`, or with

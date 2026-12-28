@@ -192,6 +192,45 @@ describe('getPathSegments', () => {
   it('should ignore query and hash', () => {
     expect(getPathSegments('https://example.com/a/b?c=d#e')).toEqual(['a', 'b'])
   })
+
+  it('should split a bare path', () => {
+    const value = '/blog/feed.xml'
+    const expected = ['blog', 'feed.xml']
+
+    expect(getPathSegments(value)).toEqual(expected)
+  })
+
+  it('should drop empty segments of a bare path', () => {
+    const value = '/blog//post/'
+    const expected = ['blog', 'post']
+
+    expect(getPathSegments(value)).toEqual(expected)
+  })
+
+  it('should ignore the query and hash of a bare path', () => {
+    const value = '/a/b?c=/d#/e'
+    const expected = ['a', 'b']
+
+    expect(getPathSegments(value)).toEqual(expected)
+  })
+
+  it('should return empty array for the bare root path', () => {
+    const value = '/'
+
+    expect(getPathSegments(value)).toHaveLength(0)
+  })
+
+  it('should return empty array for a path with no leading slash', () => {
+    const value = 'blog/feed.xml'
+
+    expect(getPathSegments(value)).toHaveLength(0)
+  })
+
+  it('should return empty array for a protocol-relative url', () => {
+    const value = '//example.com/blog/feed.xml'
+
+    expect(getPathSegments(value)).toHaveLength(0)
+  })
 })
 
 describe('isHostOf', () => {
