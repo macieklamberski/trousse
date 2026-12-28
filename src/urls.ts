@@ -51,7 +51,8 @@ const barePathRegex = /^\/(?![/\\])/
 
 // The non-empty segments of a URL's path, or of a bare path such as `/a/b`.
 export const getPathSegments = (value: string | URL): Array<string> => {
-  const base = isString(value) && barePathRegex.test(value) ? placeholderBaseUrl : undefined
+  const isBarePath = isString(value) && barePathRegex.test(stripUrlIgnorableChars(value))
+  const base = isBarePath ? placeholderBaseUrl : undefined
 
   // biome-ignore lint/plugin/useGetPathSegments: This is getPathSegments.
   return parseUrl(value, base)?.pathname.split('/').filter(Boolean) ?? []

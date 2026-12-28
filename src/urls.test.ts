@@ -231,6 +231,12 @@ describe('getPathSegments', () => {
 
     expect(getPathSegments(value)).toHaveLength(0)
   })
+
+  it('should return empty array for a protocol-relative url with a tab between the slashes', () => {
+    const value = '/\t/example.com/blog/feed.xml'
+
+    expect(getPathSegments(value)).toHaveLength(0)
+  })
 })
 
 describe('isHostOf', () => {
