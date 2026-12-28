@@ -175,6 +175,26 @@ describe('parseLinkHeader', () => {
     expect(parseLinkHeader(value)).toEqual(expected)
   })
 
+  it('should read the rel after an angle bracket in an unquoted value', () => {
+    const value = '</feed>; title=I <3 RSS; rel="alternate"'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'alternate' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should read the rel after a tag in a value with single quotes', () => {
+    const value = `</feed>; title='a <b> c'; rel="self"`
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should skip a target with angle brackets in it', () => {
+    const value = '<https://example.com/<slug>/feed>; rel="self"'
+
+    expect(parseLinkHeader(value)).toHaveLength(0)
+  })
+
   it('should ignore a link inside a quoted value', () => {
     const value = '</feed>; title="News, </other>; rel=hub"; rel="self"'
     const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
