@@ -2781,6 +2781,20 @@ describe('fixMalformedHost', () => {
     expect(fixMalformedHost(value)).toBe(value)
   })
 
+  it('should drop a long run of spaces after the host', () => {
+    const value = `https://example.com${' '.repeat(300_000)}/a`
+    const expected = 'https://example.com/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
+  it('should drop a long run of encoded spaces between the host and the port', () => {
+    const value = `https://example.com${'%20'.repeat(300_000)}:8080/a`
+    const expected = 'https://example.com:8080/a'
+
+    expect(fixMalformedHost(value)).toBe(expected)
+  })
+
   it('should drop a leading dot from the host', () => {
     const value = 'http://.example.com/x'
     const expected = 'http://example.com/x'
