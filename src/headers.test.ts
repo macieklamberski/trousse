@@ -151,6 +151,50 @@ describe('parseLinkHeader', () => {
     expect(parseLinkHeader(value)).toEqual(expected)
   })
 
+  it('should return both links when the comma between them is missing', () => {
+    const value = '</hub> </feed>; rel="self"'
+    const expected: Array<HeaderLink> = [{ target: '/hub' }, { target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should return the link after a parameter with no comma behind it', () => {
+    const value = '</hub>; rel="hub" </feed>; rel="self"'
+    const expected: Array<HeaderLink> = [
+      { target: '/hub', rel: 'hub' },
+      { target: '/feed', rel: 'self' },
+    ]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should ignore angle brackets inside a quoted value', () => {
+    const value = '</feed>; title="a <b> c"; rel="self"'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should read the rel after an angle bracket in an unquoted value', () => {
+    const value = '</feed>; title=I <3 RSS; rel="alternate"'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'alternate' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should read the rel after a tag in a value with single quotes', () => {
+    const value = `</feed>; title='a <b> c'; rel="self"`
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should skip a target with angle brackets in it', () => {
+    const value = '<https://example.com/<slug>/feed>; rel="self"'
+
+    expect(parseLinkHeader(value)).toHaveLength(0)
+  })
+
   it('should ignore a link inside a quoted value', () => {
     const value = '</feed>; title="News, </other>; rel=hub"; rel="self"'
     const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
@@ -210,6 +254,22 @@ describe('parseLinkHeader', () => {
   it('should read an unclosed quoted value to the end', () => {
     const value = '</feed>; rel="self'
     const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'self' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should drop a closing quote that has no opening one', () => {
+    const value = '</feed>; rel=alternate"; type="application/rss+xml"'
+    const expected: Array<HeaderLink> = [
+      { target: '/feed', rel: 'alternate', type: 'application/rss+xml' },
+    ]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should keep a quote in the middle of an unquoted value', () => {
+    const value = '</feed>; rel=alter"nate'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'alter"nate' }]
 
     expect(parseLinkHeader(value)).toEqual(expected)
   })

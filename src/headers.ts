@@ -9,8 +9,10 @@ import { parseHttpUrl, toPercentEscape } from './urls.js'
 // A quote opens a string only after `=`. The string takes every separator and escaped quote in it,
 // and one left open takes the rest.
 // A target takes no `<`, or a run of them would be scanned again from each comma.
+const linkGroupRegex = /(?:^|,)\s*<[^<>]*>(?:[^,=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)*/g
+// Some servers leave out the comma between two links. A `<b>` in the text of a value starts none.
 const linkRegex =
-  /(?:^|,)\s*<(?<target>[^<>]*)>(?<parameters>(?:[^,=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)*)/g
+  /<(?<target>[^<>]*)>(?<parameters>(?:[^=<]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?|<(?![^<>]*>\s*(?:[;<]|$)))*)/g
 const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
@@ -50,8 +52,10 @@ const getParameter = (text: string, name: string): string | undefined => {
 
     const value = parameter.slice(equalsIndex + 1).trim()
     const quoted = quotedRegex.exec(value)?.[1]
+    // Some servers leave out the opening quote, as in `rel=alternate"`.
+    const unquoted = value.endsWith('"') ? value.slice(0, -1) : value
 
-    return trimString(quoted?.replace(escapedCharRegex, '$1') ?? value)
+    return trimString(quoted?.replace(escapedCharRegex, '$1') ?? unquoted)
   }
 }
 
@@ -105,14 +109,16 @@ const readReset = (value: Nullish<string>, now: Date): number | undefined => {
 export const parseLinkHeader = (value: Nullish<string>): Array<HeaderLink> => {
   const links: Array<HeaderLink> = []
 
-  for (const match of value?.matchAll(linkRegex) ?? []) {
-    const { target = '', parameters = '' } = match.groups ?? {}
+  for (const [group] of value?.matchAll(linkGroupRegex) ?? []) {
+    for (const match of group.matchAll(linkRegex)) {
+      const { target = '', parameters = '' } = match.groups ?? {}
 
-    links.push({
-      target: target.trim(),
-      rel: getParameter(parameters, 'rel'),
-      type: getParameter(parameters, 'type'),
-    })
+      links.push({
+        target: target.trim(),
+        rel: getParameter(parameters, 'rel'),
+        type: getParameter(parameters, 'type'),
+      })
+    }
   }
 
   return links
