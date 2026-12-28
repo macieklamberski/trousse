@@ -50,8 +50,10 @@ const getParameter = (text: string, name: string): string | undefined => {
 
     const value = parameter.slice(equalsIndex + 1).trim()
     const quoted = quotedRegex.exec(value)?.[1]
+    // Some servers leave out the opening quote, as in `rel=alternate"`.
+    const unquoted = value.endsWith('"') ? value.slice(0, -1) : value
 
-    return trimString(quoted?.replace(escapedCharRegex, '$1') ?? value)
+    return trimString(quoted?.replace(escapedCharRegex, '$1') ?? unquoted)
   }
 }
 

@@ -214,6 +214,22 @@ describe('parseLinkHeader', () => {
     expect(parseLinkHeader(value)).toEqual(expected)
   })
 
+  it('should drop a closing quote that has no opening one', () => {
+    const value = '</feed>; rel=alternate"; type="application/rss+xml"'
+    const expected: Array<HeaderLink> = [
+      { target: '/feed', rel: 'alternate', type: 'application/rss+xml' },
+    ]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
+  it('should keep a quote in the middle of an unquoted value', () => {
+    const value = '</feed>; rel=alter"nate'
+    const expected: Array<HeaderLink> = [{ target: '/feed', rel: 'alter"nate' }]
+
+    expect(parseLinkHeader(value)).toEqual(expected)
+  })
+
   it('should return the link after a quote inside an unquoted value', () => {
     const value = '</feed>; title=5"; rel=self, </hub>; rel=hub'
     const expected: Array<HeaderLink> = [
