@@ -846,8 +846,7 @@ const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
 
 // A URL with a port or only dots where its host belongs, as `http://:8080/feed` and
 // `https:///./tags`. Without the separator, the port or the first folder would read as the host.
-// Dots before a full URL, as in `http://./https://example.com`, leave that URL as the one reading.
-const missingHostRegex = /^https?:\/{2,}(?:\.+(?!\/+[htps]{2,7}:\/\/)|:\d+)(?:[/?#]|$)/i
+const missingHostRegex = /^https?:\/{2,}(?:\.+|:\d+)(?:[/?#]|$)/i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
@@ -900,31 +899,35 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 // stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
-// A colon and two slashes, also mistyped as `: //`, `:://` or `:\\\\`.
-const doubleSlashSeparatorRegex = /^\.*:[:;\s=.]*[\\/]\s*[\\/]/
+// A path, or an empty port with a path or nothing behind it, follows a host: `/x`, `:/x` and `:`.
+const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|$))/
 
-// Inside a URL, a token without both `t` and `p` is a scheme only before `://`. In `http://hp:/x` the
-// colon is the empty port of the host `hp`, and in `http://hp/::1` it belongs to the path.
+// Inside a URL, a token without both `t` and `p` can be the host, as in `http://hp:/x` and
+// `http://hp/::1`. It is a scheme only where a colon follows it and no host could stand there.
 const isInnerSchemeToken = (token: string, separator: string): boolean => {
-  return isSchemeToken(token, '') || doubleSlashSeparatorRegex.test(separator)
+  return (
+    isSchemeToken(token, '') || (separator.includes(':') && !hostSeparatorRegex.test(separator))
+  )
 }
 
 // Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
 // colon, wrong separators or extra slashes, a doubled scheme, junk after it, `http(s)://`, and a
 // misplaced `www` or one missing its dot.
 export const fixMalformedScheme = (url: string): string => {
-  if (missingHostRegex.test(url)) {
+  const doubledMatch = doubledSchemeRegex.exec(url)
+  const isDoubled = !!doubledMatch && isInnerSchemeToken(doubledMatch[1], doubledMatch[2])
+
+  // Dots before a full URL, as in `http://./https://example.com`, leave that URL as the one reading.
+  if (missingHostRegex.test(url) && !(isDoubled && doubledMatch[2].includes(':'))) {
     return url
   }
 
   // Fast path: valid URL without doubled scheme.
-  if (validUrlRegex.test(url) && !doubledSchemeRegex.test(url)) {
+  if (validUrlRegex.test(url) && !doubledMatch) {
     return url
   }
 
-  const doubledMatch = doubledSchemeRegex.exec(url)
-
-  if (doubledMatch && isInnerSchemeToken(doubledMatch[1], doubledMatch[2])) {
+  if (isDoubled) {
     const inner = doubledMatch[1]
     const www = doubledMatch[3]
     const rest = url.slice(doubledMatch[0].length)
@@ -1665,8 +1668,8 @@ export const collapseSlashRuns = (url: string): string => {
 }
 
 // An escaped hex digit that would form a new escape once decoded, as in `%4%31` or `%%341`.
-const escapedHexDigit = '%(?:3\\d|[46][1-6])'
-const joiningEscapePattern = `(?:(?<=%[\\da-f])${escapedHexDigit}|(?<=%)${escapedHexDigit}(?=[\\da-f]|${escapedHexDigit}))`
+const escapedHexDigitPattern = '%(?:3\\d|[46][1-6])'
+const joiningEscapePattern = `(?:(?<=%[\\da-f])${escapedHexDigitPattern}|(?<=%)${escapedHexDigitPattern}(?=[\\da-f]|${escapedHexDigitPattern}))`
 
 const joiningEscapeRegex = /* @__PURE__ */ new RegExp(`(${joiningEscapePattern})`, 'gi')
 

@@ -2314,6 +2314,7 @@ describe('fixMalformedScheme', () => {
     'http://./feed.xml',
     'https:///./tags/news',
     'https:///../tags/news',
+    'http://./hp/:x',
     'http://:8080/feed',
     'https://:443',
   ]
@@ -2396,6 +2397,9 @@ describe('fixMalformedScheme', () => {
   const dotsBeforeUrlCases: Array<[string, string]> = [
     ['http://./https://example.com/feed', 'https://example.com/feed'],
     ['http://../http://example.com/a', 'http://example.com/a'],
+    ['http://./https:/example.com/feed', 'https://example.com/feed'],
+    ['http://./ https://example.com/feed', 'https://example.com/feed'],
+    ['http://./../https://example.com/feed', 'https://example.com/feed'],
   ]
 
   it.each(dotsBeforeUrlCases)('should read the full url behind dots (%s)', (value, expected) => {
@@ -2407,6 +2411,9 @@ describe('fixMalformedScheme', () => {
     'http://htt: //example.com/feed',
     'http://htt:\\\\example.com/feed',
     'http://htt:://example.com/feed',
+    'http://htt ://example.com/feed',
+    'http://htt;://example.com/feed',
+    'http://htt=://example.com/feed',
   ]
 
   it.each(mistypedInnerSchemeUrls)('should drop a mistyped inner scheme (%s)', (value) => {
@@ -2531,6 +2538,8 @@ describe('fixMalformedScheme', () => {
     'http://hp:/support',
     'https://hp/::1',
     'http://hp:/a?b=1',
+    'http://hp:?b=1',
+    'http://hp//:x',
     'http://ssh/feed.xml',
     'https://sh/x',
   ]
