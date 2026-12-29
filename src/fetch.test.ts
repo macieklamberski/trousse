@@ -209,6 +209,25 @@ describe('followRedirects', () => {
     expect(requests).toEqual(expected)
   })
 
+  it('should not send a header set for one request with the next one', async () => {
+    const keys: Array<string | null> = []
+    const requestFn: RequestFn = (url, init) => {
+      if (url === 'https://example.com/feed') {
+        init.headers.set('x-api-key', 'secret')
+      }
+
+      keys.push(init.headers.get('x-api-key'))
+
+      return Promise.resolve(
+        keys.length === 1 ? createRedirect(302, 'https://example.org/feed') : new Response(),
+      )
+    }
+
+    await followRedirects('https://example.com/feed', requestFn)
+
+    expect(keys).toEqual(['secret', null])
+  })
+
   it('should send a GET when the caller gives no options', async () => {
     const methods: Array<string> = []
     const requestFn: RequestFn = (_url, init) => {

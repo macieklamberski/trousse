@@ -11,6 +11,7 @@ import type {
   FollowedResponse,
   RedirectedResponse,
   RequestFn,
+  RequestFnInit,
 } from './types/fetch.js'
 import { getOrigin, parseUrl } from './urls.js'
 
@@ -79,7 +80,9 @@ export const followRedirects = async (
   let body = options?.body
 
   while (true) {
-    const response = await requestFn(requestUrl, { method, headers, body, redirect: 'manual' })
+    // A copy, so a header `requestFn` sets for one site never reaches the next.
+    const init: RequestFnInit = { method, headers: new Headers(headers), body, redirect: 'manual' }
+    const response = await requestFn(requestUrl, init)
     const location = response.headers.get('location')
 
     // An empty Location is no redirect.
