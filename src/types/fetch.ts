@@ -22,7 +22,7 @@ export type FetchFn = (url: string, options?: FetchFnOptions) => Promise<FetchFn
 
 export type CreateFetchFnOptions = {
   accept: string // Accept header of a request that sets none
-  timeout?: number // Milliseconds a call can take, its redirects and body included (default: no limit)
+  timeout?: number // Milliseconds a call can take, its redirects and body included (default: none)
 }
 
 export type RedirectedResponse = {

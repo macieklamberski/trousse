@@ -43,7 +43,8 @@ export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): st
   const requestedUrl = parseUrl(requestUrl)
   const responseUrl = parseUrl(url)
 
-  // Most runtimes report the URL of a response without the fragment the request had.
+  // A chain that ends on the requested URL keeps that URL. Most runtimes report the URL of a
+  // response without the fragment the request had.
   if (requestedUrl && responseUrl) {
     requestedUrl.hash = ''
     responseUrl.hash = ''
