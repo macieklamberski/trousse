@@ -715,8 +715,14 @@ describe('parseCacheMaxAge', () => {
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
-  it('should read a directive after a quote', () => {
+  it('should return undefined for a header wholly in quotes', () => {
     const value = '"max-age=3600"'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
+  it('should ignore a directive name used as a value', () => {
+    const value = 'extension=private, max-age=3600'
     const expected = 3600
 
     expect(parseCacheMaxAge(value)).toBe(expected)

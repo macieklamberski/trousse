@@ -17,16 +17,6 @@ const parameterRegex = /(?:[^,;=]+|=(?:\s*"(?:[^"\\]+|\\[\s\S])*"?)?)+/g
 const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
 
-// The names never match at the end of a longer one, such as `x-max-age`.
-const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?([^\s,;"]*)/i
-const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?([^\s,;"]*)/i
-const noStoreRegex = /(?<![\w-])no-store(?![\w-])/i
-// One that names header fields limits only those fields, not the response.
-const noCacheRegex = /(?<![\w-])no-cache(?![\w-]|\s*=\s*[\w"])/i
-const privateRegex = /(?<![\w-])private(?![\w-]|\s*=\s*[\w"])/i
-// A quoted string other than a number, such as the fields of `private="Set-Cookie"`. One left open
-// takes the rest.
-const quotedArgumentRegex = /=\s*"(?!\d+")(?:[^"\\]+|\\[\s\S])*"?/g
 const digitsRegex = /^\d+$/
 // Some servers leave out the separator, as in `text/xmlcharset=gbk`.
 const charsetRegex = /(?<!-)charset=["']?([^\s,;"']+)/i
@@ -79,8 +69,12 @@ const readNumber = (value: Nullish<string>, regex: RegExp): number | undefined =
   }
 }
 
-const readDeltaSeconds = (value: string, regex: RegExp): number | undefined => {
-  const seconds = regex.exec(value)?.[1]
+const hasDirective = (text: string, name: string): boolean => {
+  return (text.match(parameterRegex) ?? []).some((directive) => isAnyOf(directive, name))
+}
+
+const readDeltaSeconds = (value: string, name: string): number | undefined => {
+  const seconds = getParameter(value, name)
 
   if (seconds && digitsRegex.test(seconds)) {
     return Math.min(Number(seconds), maxDeltaSeconds)
@@ -167,18 +161,16 @@ export const parseRetryAfter = (
 // out, and an age sent twice counts by its first value.
 // See: https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.
 export const parseCacheControl = (value: Nullish<string>): CacheControl | undefined => {
-  const directives = value?.replace(quotedArgumentRegex, '=""')
-
-  if (!directives) {
+  if (!value) {
     return
   }
 
   return {
-    maxAge: readDeltaSeconds(directives, maxAgeRegex),
-    sharedMaxAge: readDeltaSeconds(directives, sharedMaxAgeRegex),
-    isNoStore: noStoreRegex.test(directives),
-    isNoCache: noCacheRegex.test(directives),
-    isPrivate: privateRegex.test(directives),
+    maxAge: readDeltaSeconds(value, 'max-age'),
+    sharedMaxAge: readDeltaSeconds(value, 's-maxage'),
+    isNoStore: hasDirective(value, 'no-store'),
+    isNoCache: hasDirective(value, 'no-cache'),
+    isPrivate: hasDirective(value, 'private'),
   }
 }
 
