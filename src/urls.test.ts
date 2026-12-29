@@ -2388,6 +2388,7 @@ describe('fixMalformedScheme', () => {
   const missingWwwDotCases: Array<[string, string]> = [
     ['http://www/example.com', 'http://www.example.com'],
     ['https://www/example.com/feed', 'https://www.example.com/feed'],
+    ['http://www/example．com/feed', 'http://www.example．com/feed'],
   ]
 
   it.each(missingWwwDotCases)('should fix missing dot after www (%s)', (value, expected) => {
@@ -2447,6 +2448,7 @@ describe('fixMalformedScheme', () => {
     ['htps://ttp://example.com', 'http://example.com'],
     ['hs://hp://example.com', 'http://example.com'],
     ['httpss://htps://example.com', 'https://example.com'],
+    ['http://htt:example.com/feed', 'http://example.com/feed'],
   ]
 
   it.each(nestedSchemeCases)('should fix nested double schemes (%s)', (value, expected) => {

@@ -866,7 +866,7 @@ const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[;\s=\\/]${se
 
 // A `www` with a slash for its dot, as in `http://www/example.com`, is followed by a dotted name.
 // Without one, `www` is the whole host, as in `http://www/wiki`.
-const misplacedWwwPattern = String.raw`www(?:\.|/(?=[./]*[^./?#\\][^/?#\\]*\.))[./]*`
+const misplacedWwwPattern = String.raw`www(?:\.|/(?=[./]*[^./?#\\][^/?#\\]*[.。．｡]))[./]*`
 
 // Doubled/nested scheme pattern - captures the INNER scheme which takes precedence.
 // Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
@@ -900,13 +900,14 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
 // A path, or an empty port with a path or nothing behind it, follows a host: `/x`, `:/x` and `:`.
-const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|$))/
+const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|[?#]|$))/
 
 // Inside a URL, a token without both `t` and `p` can be the host, as in `http://hp:/x` and
 // `http://hp/::1`. It is a scheme only where a colon follows it and no host could stand there.
-const isInnerSchemeToken = (token: string, separator: string): boolean => {
+const isInnerSchemeToken = (token: string, separator: string, rest: string): boolean => {
   return (
-    isSchemeToken(token, '') || (separator.includes(':') && !hostSeparatorRegex.test(separator))
+    isSchemeToken(token, '') ||
+    (separator.includes(':') && !hostSeparatorRegex.test(`${separator}${rest}`))
   )
 }
 
@@ -915,7 +916,9 @@ const isInnerSchemeToken = (token: string, separator: string): boolean => {
 // misplaced `www` or one missing its dot.
 export const fixMalformedScheme = (url: string): string => {
   const doubledMatch = doubledSchemeRegex.exec(url)
-  const isDoubled = !!doubledMatch && isInnerSchemeToken(doubledMatch[1], doubledMatch[2])
+  const isDoubled =
+    !!doubledMatch &&
+    isInnerSchemeToken(doubledMatch[1], doubledMatch[2], url.slice(doubledMatch[0].length))
 
   // Dots before a full URL, as in `http://./https://example.com`, leave that URL as the one reading.
   if (missingHostRegex.test(url) && !(isDoubled && doubledMatch[2].includes(':'))) {
