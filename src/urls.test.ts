@@ -2302,13 +2302,25 @@ describe('fixMalformedScheme', () => {
     },
   )
 
-  const leadingJunkCases: Array<[string, string]> = [
-    ['http://./example.com', 'http://example.com'],
-    ['https://...example.com', 'https://example.com'],
+  it('should remove leading junk after scheme', () => {
+    const value = 'https://...example.com'
+    const expected = 'https://example.com'
+
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const missingHostUrls: Array<string> = [
+    'http://./example.com',
+    'http://./feed.xml',
+    'https:///./tags/news',
+    'https:///../tags/news',
+    'http://./hp/:x',
+    'http://:8080/feed',
+    'https://:443',
   ]
 
-  it.each(leadingJunkCases)('should remove leading junk after scheme (%s)', (value, expected) => {
-    expect(fixMalformedScheme(value)).toBe(expected)
+  it.each(missingHostUrls)('should keep a url that names no host (%s)', (value) => {
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
   it('should keep a comma after a double slash that may hold the first host letter', () => {
@@ -2376,10 +2388,52 @@ describe('fixMalformedScheme', () => {
   const missingWwwDotCases: Array<[string, string]> = [
     ['http://www/example.com', 'http://www.example.com'],
     ['https://www/example.com/feed', 'https://www.example.com/feed'],
+    ['http://www/example．com/feed', 'http://www.example．com/feed'],
   ]
 
   it.each(missingWwwDotCases)('should fix missing dot after www (%s)', (value, expected) => {
     expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const dotsBeforeUrlCases: Array<[string, string]> = [
+    ['http://./https://example.com/feed', 'https://example.com/feed'],
+    ['http://../http://example.com/a', 'http://example.com/a'],
+    ['http://./https:/example.com/feed', 'https://example.com/feed'],
+    ['http://./ https://example.com/feed', 'https://example.com/feed'],
+    ['http://./../https://example.com/feed', 'https://example.com/feed'],
+  ]
+
+  it.each(dotsBeforeUrlCases)('should read the full url behind dots (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const mistypedInnerSchemeUrls: Array<string> = [
+    'http://htt://example.com/feed',
+    'http://htt: //example.com/feed',
+    'http://htt:\\\\example.com/feed',
+    'http://htt:://example.com/feed',
+    'http://htt ://example.com/feed',
+    'http://htt;://example.com/feed',
+    'http://htt=://example.com/feed',
+    'http://htt:%20//example.com/feed',
+    'http://htt:%C2%A0//example.com/feed',
+  ]
+
+  it.each(mistypedInnerSchemeUrls)('should drop a mistyped inner scheme (%s)', (value) => {
+    const expected = 'http://example.com/feed'
+
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const wwwHostUrls: Array<string> = [
+    'http://www/feed',
+    'https://www/wiki/start',
+    'https://www/wiki/page.html',
+    'http://www/foo%2Ehtml',
+  ]
+
+  it.each(wwwHostUrls)('should keep a www host in front of a folder (%s)', (value) => {
+    expect(fixMalformedScheme(value)).toBe(value)
   })
 
   const nestedSchemeCases: Array<[string, string]> = [
@@ -2394,6 +2448,7 @@ describe('fixMalformedScheme', () => {
     ['htps://ttp://example.com', 'http://example.com'],
     ['hs://hp://example.com', 'http://example.com'],
     ['httpss://htps://example.com', 'https://example.com'],
+    ['http://htt:example.com/feed', 'http://example.com/feed'],
   ]
 
   it.each(nestedSchemeCases)('should fix nested double schemes (%s)', (value, expected) => {
@@ -2484,6 +2539,12 @@ describe('fixMalformedScheme', () => {
 
   const schemeLikeSingleLabelHostUrls: Array<string> = [
     'http://hp/support',
+    'http://hp:/support',
+    'https://hp/::1',
+    'http://hp:/a?b=1',
+    'http://hp:/%20/x',
+    'http://hp:?b=1',
+    'http://hp//:x',
     'http://ssh/feed.xml',
     'https://sh/x',
   ]
@@ -4283,6 +4344,42 @@ describe('resolveUrl', () => {
 })
 
 describe('repairUrl', () => {
+  const nonHttpBaseCases: Array<[string, string]> = [
+    ['feed.xml', 'file:///srv/site/index.html'],
+    ['readme.txt', 'ftp://example.com/pub/index.html'],
+  ]
+
+  it.each(nonHttpBaseCases)(
+    'should keep a relative file on a base that is not http (%s on %s)',
+    (value, baseUrl) => {
+      expect(repairUrl(value, baseUrl)).toBe(value)
+    },
+  )
+
+  const nonHttpBaseHostCases: Array<[string, string, string]> = [
+    ['//cdn.example.com/a.jpg', 'file:///srv/site/index.html', 'https://cdn.example.com/a.jpg'],
+    ['//cdn.example.com/a.jpg', 'ftp://example.com/pub/', 'https://cdn.example.com/a.jpg'],
+    ['localhost:8080/feed', 'localhost:8080/index', 'https://localhost:8080/feed'],
+  ]
+
+  it.each(nonHttpBaseHostCases)(
+    'should add the scheme to a host on a base that is not http (%s on %s)',
+    (value, baseUrl, expected) => {
+      expect(repairUrl(value, baseUrl)).toBe(expected)
+    },
+  )
+
+  const wwwBeforeSchemeUrls: Array<string> = [
+    'www.http://www.example.com/a',
+    'www.https://example.com/a',
+  ]
+
+  it.each(wwwBeforeSchemeUrls)('should keep a full url behind a www prefix (%s)', (value) => {
+    const baseUrl = 'https://example.org/blog/'
+
+    expect(repairUrl(value, baseUrl)).toBe(value)
+  })
+
   it('should drop a tab or a line break inside a url, as the url parser does', () => {
     const value = 'https://example.com/a\tb\r\nc'
     const expected = 'https://example.com/abc'
@@ -6511,6 +6608,94 @@ describe('normalizeUrl', () => {
     })
   })
 
+  describe('question mark that opens a parameter name', () => {
+    const openingQuestionMarkCases: Array<[string, NormalizeOptions, string]> = [
+      [
+        'https://example.com/feed?%3Ff=62',
+        { normalizeEncoding: true },
+        'https://example.com/feed?%3Ff=62',
+      ],
+      [
+        'https://example.com/feed?%3Ff=62&page=2',
+        { normalizeEncoding: true, sortQueryParams: true },
+        'https://example.com/feed?%3Ff=62&page=2',
+      ],
+      [
+        'https://example.com/feed?%3Ff=62&page=2',
+        { normalizeEncoding: true, lowercaseQuery: true },
+        'https://example.com/feed?%3Ff=62&page=2',
+      ],
+      [
+        'https://example.com/feed?page=2&?f=62',
+        { sortQueryParams: true },
+        'https://example.com/feed?%3Ff=62&page=2',
+      ],
+      [
+        'https://example.com/feed?utm_source=x&?f=62',
+        { stripQueryParams: ['utm_source'] },
+        'https://example.com/feed?%3Ff=62',
+      ],
+    ]
+
+    it.each(openingQuestionMarkCases)(
+      'should keep it in the name (%s, %j)',
+      (value, options, expected) => {
+        expect(normalizeUrl(value, options)).toBe(expected)
+      },
+    )
+
+    const sortedQuestionMarkUrls: Array<string> = [
+      'https://example.com/feed?%3Ff=2&0=1',
+      'https://example.com/feed?0=1&%3Ff=2',
+      'https://example.com/feed?0=1&?f=2',
+    ]
+
+    it.each(sortedQuestionMarkUrls)('should give one key in any order (%s)', (value) => {
+      const options: NormalizeOptions = { normalizeEncoding: true, sortQueryParams: true }
+      const expected = 'https://example.com/feed?0=1&?f=2'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should strip a parameter behind a doubled question mark', () => {
+      const value = 'https://example.com/feed??utm_source=x&id=5'
+      const options: NormalizeOptions = { stripQueryParams: ['utm_source'] }
+      const expected = 'https://example.com/feed?id=5'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
+    it('should keep a doubled question mark no other option rewrites', () => {
+      const value = 'https://example.com/feed??f=62'
+      const options: NormalizeOptions = { normalizeEncoding: true }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+  })
+
+  describe('stray percent in front of an escape', () => {
+    const strayPercentUrls: Array<string> = [
+      'https://example.com/feed?a=%0%41',
+      'https://example.com/50%%320',
+      'https://example.com/a/%2%45%2%45/b',
+      'https://example.com/a#%0%41',
+    ]
+
+    it.each(strayPercentUrls)('should not build a new escape (%s)', (value) => {
+      const options: NormalizeOptions = { normalizeEncoding: true }
+
+      expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should decode a digit that builds no escape', () => {
+      const value = 'https://example.com/50%%32off'
+      const options: NormalizeOptions = { normalizeEncoding: true }
+      const expected = 'https://example.com/50%2off'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+  })
+
   describe('query string stripping', () => {
     it('should strip entire query string when stripQuery is true', () => {
       const value = 'https://example.com/feed?a=1&b=2&c=3'
@@ -8278,6 +8463,14 @@ describe('filterQuery', () => {
     const expected = '??file=a.ts'
 
     expect(filterQuery(value, isKept)).toBe(expected)
+  })
+
+  it('should keep the question mark of a name that moves to the front', () => {
+    const value = new URL('https://example.com/embed?utm_source=feed&?file=a.ts')
+    const isKeptName = (name: string) => name === '?file'
+    const expected = '?%3Ffile=a.ts'
+
+    expect(filterQuery(value, isKeptName)).toBe(expected)
   })
 })
 
