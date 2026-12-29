@@ -23,5 +23,5 @@ export type FetchWithRedirectsOptions = {
 
 export type FetchWithRedirectsResult = {
   response: Response
-  redirects?: Array<Redirect> // Missing in a browser, which hides the status of a redirect
+  redirects?: Array<Redirect> // Missing after a redirect in a browser, which hides its status
 }

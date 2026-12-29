@@ -11,6 +11,7 @@ import { getOrigin, parseUrl } from './urls.js'
 const permanentRedirectStatuses = [301, 308]
 const redirectStatuses = [301, 302, 303, 307, 308]
 const postToGetStatuses = [301, 302]
+const safeMethods = ['GET', 'HEAD']
 const maxRedirects = 20
 const requestBodyHeaders = [
   'content-encoding',
@@ -27,12 +28,14 @@ const credentialHeaders = ['authorization', 'cookie', 'proxy-authorization']
 export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): string => {
   const { url, redirects } = response
   const requestedUrl = parseUrl(requestUrl)
+  const responseUrl = parseUrl(url)
 
-  // A response reports its URL without the fragment the request had.
-  if (requestedUrl) {
+  // Most runtimes report the URL of a response without the fragment the request had.
+  if (requestedUrl && responseUrl) {
     requestedUrl.hash = ''
+    responseUrl.hash = ''
 
-    if (requestedUrl.href === url) {
+    if (requestedUrl.href === responseUrl.href) {
       return requestUrl
     }
   }
@@ -45,7 +48,7 @@ export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): st
 }
 
 // Fetch hides the status of every redirect it follows, so they are followed here, by the same rules.
-// The body of the response is left unread.
+// An empty Location is no redirect. The body of the response is left unread.
 // See: https://fetch.spec.whatwg.org/#http-redirect-fetch.
 export const fetchWithRedirects = async (
   url: string,
@@ -55,7 +58,7 @@ export const fetchWithRedirects = async (
   const headers = new Headers(options.headers)
   const redirects: Array<Redirect> = []
   let requestUrl = url
-  let method = options.method ?? 'GET'
+  let method = options.method?.toUpperCase() ?? 'GET'
   let body = options.body
 
   while (true) {
@@ -73,12 +76,16 @@ export const fetchWithRedirects = async (
       return { response, redirects }
     }
 
+    // Bun rejects the cancel of a broken body, which says nothing about the redirect itself.
+    try {
+      await response.body?.cancel()
+    } catch {}
+
     if (redirects.length === maxRedirects) {
       throw new TypeError(t(messages.tooManyRedirects, { url }))
     }
 
     redirects.push({ url: requestUrl, status: response.status })
-    await response.body?.cancel()
     // A redirect is followed only to another http or https URL, never to data: or file:.
     const locationUrl = parseLocation(location, requestUrl)
 
@@ -97,7 +104,7 @@ export const fetchWithRedirects = async (
 
     const isPostToGet = method === 'POST' && postToGetStatuses.includes(response.status)
 
-    if ((response.status === 303 && method !== 'HEAD') || isPostToGet) {
+    if ((response.status === 303 && !safeMethods.includes(method)) || isPostToGet) {
       method = 'GET'
       body = undefined
 
