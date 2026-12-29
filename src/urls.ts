@@ -900,7 +900,7 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
 // A path, or an empty port with a path or nothing behind it, follows a host: `/x`, `:/x` and `:`.
-const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!(?:\s|%20|%c2%a0)*[\\/])|$))/i
+const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|$))/
 
 // Inside a URL, a token without both `t` and `p` can be the host, as in `http://hp:/x` and
 // `http://hp/::1`. It is a scheme only where a colon follows it and no host could stand there.

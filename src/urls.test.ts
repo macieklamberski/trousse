@@ -2540,6 +2540,7 @@ describe('fixMalformedScheme', () => {
     'http://hp:/support',
     'https://hp/::1',
     'http://hp:/a?b=1',
+    'http://hp:/%20/x',
     'http://hp:?b=1',
     'http://hp//:x',
     'http://ssh/feed.xml',
