@@ -851,14 +851,14 @@ const missingHostRegex = /^https?:\/{2,}(?:\.+|:\d+)(?:[/?#]|$)/i
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
 
-// A separator between a scheme and the rest carries at least one character that cannot appear in a
-// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not
-// `tp://example`.
-const schemeSeparator = String.raw`\.*[:;\s=\\/][:;\s=.\\/]*`
-
 // A space a CMS left after the scheme also comes percent-encoded, as `%20` or `%C2%A0`. No host
 // starts with one, so `http://%20example.com` is the space form of `http:// example.com`.
 const separatorChar = String.raw`(?:[:;\s=.\\/]|%20|%c2%a0)`
+
+// A separator between a scheme and the rest carries at least one character that cannot appear in a
+// hostname. A run of dots alone is a label boundary, so the host `tp.example` is not
+// `tp://example`.
+const schemeSeparator = String.raw`\.*[:;\s=\\/]${separatorChar}*`
 
 // After the leading scheme a lone `/` is a path separator, not a typo, so the relative path
 // `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
@@ -900,7 +900,7 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
 // A path, or an empty port with a path or nothing behind it, follows a host: `/x`, `:/x` and `:`.
-const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|$))/
+const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!(?:\s|%20|%c2%a0)*[\\/])|$))/i
 
 // Inside a URL, a token without both `t` and `p` can be the host, as in `http://hp:/x` and
 // `http://hp/::1`. It is a scheme only where a colon follows it and no host could stand there.

@@ -2414,6 +2414,8 @@ describe('fixMalformedScheme', () => {
     'http://htt ://example.com/feed',
     'http://htt;://example.com/feed',
     'http://htt=://example.com/feed',
+    'http://htt:%20//example.com/feed',
+    'http://htt:%C2%A0//example.com/feed',
   ]
 
   it.each(mistypedInnerSchemeUrls)('should drop a mistyped inner scheme (%s)', (value) => {
