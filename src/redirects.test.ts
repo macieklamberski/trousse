@@ -81,6 +81,45 @@ describe('getKeptUrl', () => {
     expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
   })
 
+  it('should give the requested fragment to the final url after a permanent redirect', () => {
+    const value: RedirectedResponse = {
+      url: 'https://example.com/new/icons.svg',
+      redirects: [{ url: 'https://example.com/icons.svg', status: 301 }],
+    }
+    const expected = 'https://example.com/new/icons.svg#dark'
+
+    expect(getKeptUrl('https://example.com/icons.svg#dark', value)).toBe(expected)
+  })
+
+  it('should keep the fragment the final url has of its own', () => {
+    const value: RedirectedResponse = {
+      url: 'https://example.com/new/icons.svg#night',
+      redirects: [{ url: 'https://example.com/icons.svg', status: 301 }],
+    }
+    const expected = 'https://example.com/new/icons.svg#night'
+
+    expect(getKeptUrl('https://example.com/icons.svg#dark', value)).toBe(expected)
+  })
+
+  it('should give the requested fragment to the url before a temporary redirect', () => {
+    const value: RedirectedResponse = {
+      url: 'https://cdn.example.net/icons.svg',
+      redirects: [
+        { url: 'http://example.com/icons.svg', status: 301 },
+        { url: 'https://example.com/icons.svg', status: 302 },
+      ],
+    }
+    const expected = 'https://example.com/icons.svg#dark'
+
+    expect(getKeptUrl('http://example.com/icons.svg#dark', value)).toBe(expected)
+  })
+
+  it('should return a blank final url as it is', () => {
+    const value: RedirectedResponse = { url: '' }
+
+    expect(getKeptUrl('https://example.com/icons.svg#dark', value)).toBe('')
+  })
+
   it('should return the final url when the requested one does not parse', () => {
     const value: RedirectedResponse = { url: 'https://example.com/feed', redirects: [] }
     const expected = 'https://example.com/feed'
@@ -147,7 +186,7 @@ describe('fetchWithRedirects', () => {
     const response = createMockResponse({ url: 'https://example.com/feed' })
     mockFetch(() => response)
     const value = 'https://example.com/feed'
-    const expected: FetchWithRedirectsResult = { response, redirects: [] }
+    const expected: FetchWithRedirectsResult = { response, url: value, redirects: [] }
     const expectedOptions: RequestInit = {
       method: 'GET',
       headers: expect.any(Headers),
@@ -210,11 +249,29 @@ describe('fetchWithRedirects', () => {
     expect(redirects).toEqual(expected)
   })
 
+  it('should carry the requested fragment through a redirect', async () => {
+    mockRedirect(301, '/new/icons.svg')
+    const value = 'https://example.com/icons.svg#dark'
+    const expected = 'https://example.com/new/icons.svg#dark'
+    const { url } = await fetchWithRedirects(value, { messages })
+
+    expect(url).toBe(expected)
+  })
+
+  it('should keep the fragment a location has of its own', async () => {
+    mockRedirect(301, '/new/icons.svg#night')
+    const value = 'https://example.com/icons.svg#dark'
+    const expected = 'https://example.com/new/icons.svg#night'
+    const { url } = await fetchWithRedirects(value, { messages })
+
+    expect(url).toBe(expected)
+  })
+
   it('should return a redirect status without a location as the answer', async () => {
     const response = createMockResponse({ url: 'https://example.com/feed', status: 302 })
     mockFetch(() => response)
     const value = 'https://example.com/feed'
-    const expected: FetchWithRedirectsResult = { response, redirects: [] }
+    const expected: FetchWithRedirectsResult = { response, url: value, redirects: [] }
 
     expect(await fetchWithRedirects(value, { messages })).toEqual(expected)
   })
@@ -227,7 +284,10 @@ describe('fetchWithRedirects', () => {
         : response
     })
     const value = 'http://example.com/rss'
-    const expected: FetchWithRedirectsResult = { response }
+    const expected: FetchWithRedirectsResult = {
+      response,
+      url: 'https://example.com/feed.xml',
+    }
 
     expect(await fetchWithRedirects(value, { messages })).toEqual(expected)
   })

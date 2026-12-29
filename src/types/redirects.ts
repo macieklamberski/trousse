@@ -23,5 +23,6 @@ export type FetchWithRedirectsOptions = {
 
 export type FetchWithRedirectsResult = {
   response: Response
+  url: string // Final URL with its fragment, which the response itself can lack
   redirects?: Array<Redirect> // Missing after a redirect in a browser, which hides its status
 }
