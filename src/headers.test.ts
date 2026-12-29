@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import {
+  parseCacheControl,
   parseCacheMaxAge,
   parseContentTypeCharset,
   parseLinkHeader,
@@ -8,7 +9,7 @@ import {
   parseRateLimitReset,
   parseRetryAfter,
 } from './headers.js'
-import type { HeaderLink } from './types/headers.js'
+import type { CacheControl, HeaderLink } from './types/headers.js'
 
 describe('parseLinkHeader', () => {
   it('should return target, rel and type of a link', () => {
@@ -541,6 +542,97 @@ describe('parseRetryAfter', () => {
   })
 })
 
+describe('parseCacheControl', () => {
+  it('should return both ages', () => {
+    const value = 'max-age=60, s-maxage=0'
+    const expected: CacheControl = {
+      maxAge: 60,
+      sharedMaxAge: 0,
+      isNoStore: false,
+      isNoCache: false,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should keep the age beside no-cache', () => {
+    const value = 'no-cache, max-age=3600'
+    const expected: CacheControl = {
+      maxAge: 3600,
+      isNoStore: false,
+      isNoCache: true,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should keep the age beside no-store', () => {
+    const value = 'no-store, max-age=3600'
+    const expected: CacheControl = {
+      maxAge: 3600,
+      isNoStore: true,
+      isNoCache: false,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should keep the age beside private', () => {
+    const value = 'private, max-age=3600'
+    const expected: CacheControl = {
+      maxAge: 3600,
+      isNoStore: false,
+      isNoCache: false,
+      isPrivate: true,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should leave out the flags of directives that name fields', () => {
+    const value = 'no-cache="Set-Cookie", private="X-User", max-age=3600'
+    const expected: CacheControl = {
+      maxAge: 3600,
+      isNoStore: false,
+      isNoCache: false,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should leave out a number with a unit', () => {
+    const value = 'max-age=604800s'
+    const expected: CacheControl = {
+      isNoStore: false,
+      isNoCache: false,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should return no age for a header without one', () => {
+    const value = 'public'
+    const expected: CacheControl = {
+      isNoStore: false,
+      isNoCache: false,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
+  it('should return undefined for a missing header', () => {
+    expect(parseCacheControl(null)).toBeUndefined()
+    expect(parseCacheControl(undefined)).toBeUndefined()
+    expect(parseCacheControl('')).toBeUndefined()
+  })
+})
+
 describe('parseCacheMaxAge', () => {
   it('should return max-age', () => {
     const value = 'max-age=3600'
@@ -570,9 +662,9 @@ describe('parseCacheMaxAge', () => {
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
-  it('should return max-age when s-maxage is zero', () => {
+  it('should return zero when s-maxage is zero', () => {
     const value = 's-maxage=0, max-age=3600'
-    const expected = 3600
+    const expected = 0
 
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
@@ -663,6 +755,12 @@ describe('parseCacheMaxAge', () => {
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
+  it('should return undefined under private', () => {
+    const value = 'private, max-age=3600'
+
+    expect(parseCacheMaxAge(value)).toBeUndefined()
+  })
+
   it('should return max-age when private names fields', () => {
     const value = 'private="Set-Cookie", max-age=3600'
     const expected = 3600
@@ -717,10 +815,11 @@ describe('parseCacheMaxAge', () => {
     expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
-  it('should return undefined for zero max-age', () => {
+  it('should return zero for zero max-age', () => {
     const value = 'max-age=0'
+    const expected = 0
 
-    expect(parseCacheMaxAge(value)).toBeUndefined()
+    expect(parseCacheMaxAge(value)).toBe(expected)
   })
 
   it('should return undefined for negative max-age', () => {

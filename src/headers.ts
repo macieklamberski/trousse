@@ -2,7 +2,7 @@ import { coerceDate, coerceNumber } from './coercions.js'
 import { isFiniteNumber } from './is.js'
 import { isAnyOf } from './matching.js'
 import { trimString } from './strings.js'
-import type { HeaderLink } from './types/headers.js'
+import type { CacheControl, HeaderLink } from './types/headers.js'
 import type { Nullish } from './types/is.js'
 import { parseHttpUrl, toPercentEscape } from './urls.js'
 
@@ -20,12 +20,14 @@ const escapedCharRegex = /\\([\s\S])/g
 // The names never match at the end of a longer one, such as `x-max-age`.
 const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?([^\s,;"]*)/i
 const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?([^\s,;"]*)/i
-// A `no-cache` that names header fields limits only those fields, not the response.
-const noReuseRegex = /(?<![\w-])(?:no-store(?![\w-])|no-cache(?![\w-]|\s*=\s*[\w"]))/i
+const noStoreRegex = /(?<![\w-])no-store(?![\w-])/i
+// One that names header fields limits only those fields, not the response.
+const noCacheRegex = /(?<![\w-])no-cache(?![\w-]|\s*=\s*[\w"])/i
+const privateRegex = /(?<![\w-])private(?![\w-]|\s*=\s*[\w"])/i
 // A quoted string other than a number, such as the fields of `private="Set-Cookie"`. One left open
 // takes the rest.
 const quotedArgumentRegex = /=\s*"(?!\d+")(?:[^"\\]+|\\[\s\S])*"?/g
-const positiveIntegerRegex = /^0*[1-9]\d*$/
+const digitsRegex = /^\d+$/
 // Some servers leave out the separator, as in `text/xmlcharset=gbk`.
 const charsetRegex = /(?<!-)charset=["']?([^\s,;"']+)/i
 
@@ -77,10 +79,10 @@ const readNumber = (value: Nullish<string>, regex: RegExp): number | undefined =
   }
 }
 
-const readMaxAge = (value: string, regex: RegExp): number | undefined => {
+const readDeltaSeconds = (value: string, regex: RegExp): number | undefined => {
   const seconds = regex.exec(value)?.[1]
 
-  if (seconds && positiveIntegerRegex.test(seconds)) {
+  if (seconds && digitsRegex.test(seconds)) {
     return Math.min(Number(seconds), maxDeltaSeconds)
   }
 }
@@ -161,17 +163,36 @@ export const parseRetryAfter = (
   }
 }
 
-// Seconds a Cache-Control header lets a shared cache reuse the response: s-maxage, else max-age,
-// and none under no-store or no-cache. A directive sent twice counts by its first value.
-// See: https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1.
-export const parseCacheMaxAge = (value: Nullish<string>): number | undefined => {
+// What a Cache-Control header says, with nothing decided from it. A number it can't read is left
+// out, and a directive sent twice counts by its first value.
+// See: https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.
+export const parseCacheControl = (value: Nullish<string>): CacheControl | undefined => {
   const directives = value?.replace(quotedArgumentRegex, '=""')
 
-  if (!directives || noReuseRegex.test(directives)) {
+  if (!directives) {
     return
   }
 
-  return readMaxAge(directives, sharedMaxAgeRegex) ?? readMaxAge(directives, maxAgeRegex)
+  return {
+    maxAge: readDeltaSeconds(directives, maxAgeRegex),
+    sharedMaxAge: readDeltaSeconds(directives, sharedMaxAgeRegex),
+    isNoStore: noStoreRegex.test(directives),
+    isNoCache: noCacheRegex.test(directives),
+    isPrivate: privateRegex.test(directives),
+  }
+}
+
+// Seconds a shared cache may reuse a response without asking again: s-maxage, else max-age. An age
+// of 0 is returned as 0. No age, or a header that forbids the reuse, gives undefined.
+// See: https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1.
+export const parseCacheMaxAge = (value: Nullish<string>): number | undefined => {
+  const cacheControl = parseCacheControl(value)
+
+  if (!cacheControl || cacheControl.isNoStore || cacheControl.isNoCache || cacheControl.isPrivate) {
+    return
+  }
+
+  return cacheControl.sharedMaxAge ?? cacheControl.maxAge
 }
 
 // Seconds until the rate limit window opens again.
