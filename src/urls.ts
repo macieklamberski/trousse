@@ -899,7 +899,8 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 // stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
-// A path, or an empty port with a path or nothing behind it, follows a host: `/x`, `:/x` and `:`.
+// A path, or an empty port before a path, a query, a fragment or the end, follows a host: `/x`,
+// `:/x`, `:?b=1`, `:#x` and `:`.
 const hostSeparatorRegex = /^\.*(?:[\\/]|:(?:[\\/](?!\s*[\\/])|[?#]|$))/
 
 // Inside a URL, a token without both `t` and `p` can be the host, as in `http://hp:/x` and
