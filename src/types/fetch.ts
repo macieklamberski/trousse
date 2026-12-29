@@ -29,3 +29,19 @@ export type RedirectedResponse = {
   url: string // Final URL after redirects
   redirects?: ReadonlyArray<FetchFnRedirect>
 }
+
+// Makes one request and follows no redirect. It may throw to refuse a URL.
+export type RequestFn = (url: string, init: RequestFnInit) => Promise<Response>
+
+export type RequestFnInit = {
+  method: string
+  headers: Headers
+  body?: string
+  redirect: 'manual'
+}
+
+export type FollowedResponse = {
+  response: Response // The last answer, its body unread
+  url: string // Final URL after redirects, with its fragment
+  redirects: Array<FetchFnRedirect>
+}

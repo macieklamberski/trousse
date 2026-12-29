@@ -7,7 +7,7 @@ export {
   coerceSingular,
   coerceString,
 } from '../coercions.js'
-export { createFetchFn, getKeptUrl } from '../fetch.js'
+export { createFetchFn, followRedirects, getKeptUrl } from '../fetch.js'
 export {
   archiveExtensions,
   audioExtensions,
@@ -97,7 +97,10 @@ export type {
   FetchFnOptions,
   FetchFnRedirect,
   FetchFnResponse,
+  FollowedResponse,
   RedirectedResponse,
+  RequestFn,
+  RequestFnInit,
 } from '../types/fetch.js'
 export type { CacheControl, HeaderLink } from '../types/headers.js'
 export type {

@@ -6,8 +6,11 @@ import { isAnyOf } from './matching.js'
 import type {
   CreateFetchFnOptions,
   FetchFn,
+  FetchFnOptions,
   FetchFnRedirect,
+  FollowedResponse,
   RedirectedResponse,
+  RequestFn,
 } from './types/fetch.js'
 import { getOrigin, parseUrl } from './urls.js'
 
@@ -62,93 +65,102 @@ export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): st
 }
 
 // Fetch hides the status of every redirect it follows, so they are followed here, by the same rules.
-// An empty Location is no redirect.
+// `requestFn` makes one request, and the last answer comes back unread.
 // See: https://fetch.spec.whatwg.org/#http-redirect-fetch.
+export const followRedirects = async (
+  url: string,
+  requestFn: RequestFn,
+  options?: FetchFnOptions,
+): Promise<FollowedResponse> => {
+  const headers = new Headers(options?.headers)
+  const redirects: Array<FetchFnRedirect> = []
+  let requestUrl = url
+  let method = options?.method ?? 'GET'
+  let body = options?.body
+
+  while (true) {
+    const response = await requestFn(requestUrl, { method, headers, body, redirect: 'manual' })
+    const location = response.headers.get('location')
+
+    // An empty Location is no redirect.
+    if (!redirectStatuses.includes(response.status) || !location) {
+      return { response, url: inheritFragment(response.url, requestUrl), redirects }
+    }
+
+    // Bun rejects the cancel of a broken body, which says nothing about the redirect itself.
+    try {
+      await response.body?.cancel()
+    } catch {}
+
+    if (redirects.length === maxRedirects) {
+      throw new TypeError(t(locales.errors.tooManyRedirects, { url }))
+    }
+
+    redirects.push({ url: requestUrl, status: response.status })
+    // A redirect is followed only to another http or https URL, never to data: or file:.
+    const locationUrl = parseLocation(location, requestUrl)
+
+    if (!locationUrl) {
+      throw new TypeError(t(locales.errors.redirectToNonHttpUrl, { url }))
+    }
+
+    // Credentials for one origin never reach another.
+    if (locationUrl.origin !== getOrigin(requestUrl)) {
+      for (const name of credentialHeaders) {
+        headers.delete(name)
+      }
+    }
+
+    requestUrl = inheritFragment(locationUrl.href, requestUrl)
+
+    const isPostToGet = isAnyOf(method, 'POST') && postToGetStatuses.includes(response.status)
+
+    if ((response.status === 303 && !isAnyOf(method, safeMethods)) || isPostToGet) {
+      method = 'GET'
+      body = undefined
+
+      for (const name of requestBodyHeaders) {
+        headers.delete(name)
+      }
+    }
+  }
+}
+
 export const createFetchFn = (fetchFnOptions: CreateFetchFnOptions): FetchFn => {
   const { accept, timeout } = fetchFnOptions
 
   return async (url, options) => {
     const signal = isPresent(timeout) ? AbortSignal.timeout(timeout) : undefined
     const headers = new Headers(options?.headers)
-    const redirects: Array<FetchFnRedirect> = []
-    let requestUrl = url
-    let method = options?.method ?? 'GET'
-    let body = options?.body
 
     if (!headers.has('accept')) {
       headers.set('accept', accept)
     }
 
-    while (true) {
-      const response = await fetch(requestUrl, {
-        method,
-        headers,
-        body,
-        signal,
-        redirect: 'manual',
-      })
+    const requestOptions = { method: options?.method ?? 'GET', headers, body: options?.body }
+    const requestFn: RequestFn = (requestUrl, init) => fetch(requestUrl, { ...init, signal })
+    const followed = await followRedirects(url, requestFn, requestOptions)
+    const { response } = followed
 
-      // A browser hides a manual redirect behind an opaque response without a status or Location,
-      // so the request is repeated with fetch following redirects.
-      if (response.type === 'opaqueredirect') {
-        const followedResponse = await fetch(requestUrl, { method, headers, body, signal })
+    // A browser hides a manual redirect behind an opaque response without a status or Location,
+    // so the request is repeated with fetch following redirects.
+    if (response.type === 'opaqueredirect') {
+      const repeated = await fetch(url, { ...requestOptions, signal })
 
-        return {
-          headers: followedResponse.headers,
-          body: await followedResponse.text(),
-          url: inheritFragment(followedResponse.url, requestUrl),
-          status: followedResponse.status,
-        }
+      return {
+        headers: repeated.headers,
+        body: await repeated.text(),
+        url: inheritFragment(repeated.url, url),
+        status: repeated.status,
       }
+    }
 
-      const location = response.headers.get('location')
-
-      if (!redirectStatuses.includes(response.status) || !location) {
-        return {
-          headers: response.headers,
-          body: await response.text(),
-          url: inheritFragment(response.url, requestUrl),
-          status: response.status,
-          redirects,
-        }
-      }
-
-      // Bun rejects the cancel of a broken body, which says nothing about the redirect itself.
-      try {
-        await response.body?.cancel()
-      } catch {}
-
-      if (redirects.length === maxRedirects) {
-        throw new TypeError(t(locales.errors.tooManyRedirects, { url }))
-      }
-
-      redirects.push({ url: requestUrl, status: response.status })
-      // A redirect is followed only to another http or https URL, never to data: or file:.
-      const locationUrl = parseLocation(location, requestUrl)
-
-      if (!locationUrl) {
-        throw new TypeError(t(locales.errors.redirectToNonHttpUrl, { url }))
-      }
-
-      // Credentials for one origin never reach another.
-      if (locationUrl.origin !== getOrigin(requestUrl)) {
-        for (const name of credentialHeaders) {
-          headers.delete(name)
-        }
-      }
-
-      requestUrl = inheritFragment(locationUrl.href, requestUrl)
-
-      const isPostToGet = isAnyOf(method, 'POST') && postToGetStatuses.includes(response.status)
-
-      if ((response.status === 303 && !isAnyOf(method, safeMethods)) || isPostToGet) {
-        method = 'GET'
-        body = undefined
-
-        for (const name of requestBodyHeaders) {
-          headers.delete(name)
-        }
-      }
+    return {
+      headers: response.headers,
+      body: await response.text(),
+      url: followed.url,
+      status: response.status,
+      redirects: followed.redirects,
     }
   }
 }

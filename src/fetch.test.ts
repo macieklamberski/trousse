@@ -1,6 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
-import { createFetchFn, getKeptUrl } from './fetch.js'
-import type { FetchFnResponse, RedirectedResponse } from './types/fetch.js'
+import { createFetchFn, followRedirects, getKeptUrl } from './fetch.js'
+import type {
+  FetchFnResponse,
+  RedirectedResponse,
+  RequestFn,
+  RequestFnInit,
+} from './types/fetch.js'
 
 describe('getKeptUrl', () => {
   it('should return the requested url with its fragment when nothing redirected', () => {
@@ -149,6 +154,86 @@ describe('getKeptUrl', () => {
     const expected = 'https://cdn.example.net/feed'
 
     expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
+  })
+})
+
+describe('followRedirects', () => {
+  const createRedirect = (status: number, location: string): Response => {
+    return new Response('Moved', { status, headers: { location } })
+  }
+
+  it('should return the last answer unread with the redirects that led to it', async () => {
+    const answer = new Response('<rss></rss>', { status: 404 })
+    const answers = [createRedirect(301, '/blog'), createRedirect(302, '/blog/feed'), answer]
+    const requestFn: RequestFn = async () => answers.shift() as Response
+    const { response, redirects } = await followRedirects('https://example.com/feed', requestFn)
+    const expected = [
+      { url: 'https://example.com/feed', status: 301 },
+      { url: 'https://example.com/blog', status: 302 },
+    ]
+
+    expect(response).toBe(answer)
+    expect(response.bodyUsed).toBe(false)
+    expect(redirects).toEqual(expected)
+  })
+
+  it('should hand each request its url, method, headers and body', async () => {
+    const requests: Array<[string, RequestFnInit]> = []
+    const requestFn: RequestFn = (url, init) => {
+      requests.push([url, { ...init, headers: new Headers(init.headers) }])
+
+      return Promise.resolve(requests.length === 1 ? createRedirect(303, '/done') : new Response())
+    }
+    const expected: Array<[string, RequestFnInit]> = [
+      [
+        'https://example.com/form',
+        {
+          method: 'POST',
+          headers: new Headers({ 'content-type': 'text/plain', 'x-id': '1' }),
+          body: 'name=Anna',
+          redirect: 'manual',
+        },
+      ],
+      [
+        'https://example.com/done',
+        { method: 'GET', headers: new Headers({ 'x-id': '1' }), redirect: 'manual' },
+      ],
+    ]
+
+    await followRedirects('https://example.com/form', requestFn, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain', 'X-Id': '1' },
+      body: 'name=Anna',
+    })
+
+    expect(requests).toEqual(expected)
+  })
+
+  it('should send a GET when the caller gives no options', async () => {
+    const methods: Array<string> = []
+    const requestFn: RequestFn = (_url, init) => {
+      methods.push(init.method)
+
+      return Promise.resolve(new Response())
+    }
+
+    await followRedirects('https://example.com/feed', requestFn)
+
+    expect(methods).toEqual(['GET'])
+  })
+
+  it('should stop with the error of a request that refuses the url', () => {
+    const refusal = new Error('Private address')
+    const requestFn: RequestFn = (url) => {
+      if (url === 'http://192.0.2.1/admin') {
+        return Promise.reject(refusal)
+      }
+
+      return Promise.resolve(createRedirect(302, 'http://192.0.2.1/admin'))
+    }
+    const throwing = () => followRedirects('https://example.com/feed', requestFn)
+
+    expect(throwing()).rejects.toBe(refusal)
   })
 })
 
