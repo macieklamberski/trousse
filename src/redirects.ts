@@ -1,5 +1,6 @@
 import { parseLocation } from './headers.js'
 import { t } from './locales.js'
+import { isAnyOf } from './matching.js'
 import type {
   FetchWithRedirectsOptions,
   FetchWithRedirectsResult,
@@ -58,7 +59,7 @@ export const fetchWithRedirects = async (
   const headers = new Headers(options.headers)
   const redirects: Array<Redirect> = []
   let requestUrl = url
-  let method = options.method?.toUpperCase() ?? 'GET'
+  let method = options.method ?? 'GET'
   let body = options.body
 
   while (true) {
@@ -102,9 +103,9 @@ export const fetchWithRedirects = async (
 
     requestUrl = locationUrl.href
 
-    const isPostToGet = method === 'POST' && postToGetStatuses.includes(response.status)
+    const isPostToGet = isAnyOf(method, 'POST') && postToGetStatuses.includes(response.status)
 
-    if ((response.status === 303 && !safeMethods.includes(method)) || isPostToGet) {
+    if ((response.status === 303 && !isAnyOf(method, safeMethods)) || isPostToGet) {
       method = 'GET'
       body = undefined
 

@@ -426,12 +426,14 @@ describe('fetchWithRedirects', () => {
     expect(capturedOptions[1]).toEqual(expected)
   })
 
-  it('should keep HEAD through 303', async () => {
+  const headMethods = ['HEAD', 'head']
+
+  it.each(headMethods)('should keep %s through 303', async (method) => {
     const capturedOptions = mockRedirect(303, 'https://example.com/result')
 
-    await fetchWithRedirects('https://example.com/feed', { method: 'HEAD', messages })
+    await fetchWithRedirects('https://example.com/feed', { method, messages })
 
-    expect(capturedOptions[1]?.method).toBe('HEAD')
+    expect(capturedOptions[1]?.method).toBe(method)
   })
 
   const keptMethodStatuses = [307, 308]
