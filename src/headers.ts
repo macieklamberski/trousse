@@ -164,7 +164,7 @@ export const parseRetryAfter = (
 }
 
 // What a Cache-Control header says, with nothing decided from it. A number it can't read is left
-// out, and a directive sent twice counts by its first value.
+// out, and an age sent twice counts by its first value.
 // See: https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.
 export const parseCacheControl = (value: Nullish<string>): CacheControl | undefined => {
   const directives = value?.replace(quotedArgumentRegex, '=""')

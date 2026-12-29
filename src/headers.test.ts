@@ -604,6 +604,17 @@ describe('parseCacheControl', () => {
     expect(parseCacheControl(value)).toEqual(expected)
   })
 
+  it('should read a plain no-cache after one that names fields', () => {
+    const value = 'no-cache="Set-Cookie", no-cache'
+    const expected: CacheControl = {
+      isNoStore: false,
+      isNoCache: true,
+      isPrivate: false,
+    }
+
+    expect(parseCacheControl(value)).toEqual(expected)
+  })
+
   it('should leave out a number with a unit', () => {
     const value = 'max-age=604800s'
     const expected: CacheControl = {
@@ -847,7 +858,7 @@ describe('parseCacheMaxAge', () => {
   })
 
   it('should return undefined with no max-age', () => {
-    const value = 'no-cache, no-store'
+    const value = 'public'
 
     expect(parseCacheMaxAge(value)).toBeUndefined()
   })
