@@ -18,8 +18,14 @@ const quotedRegex = /^"((?:[^"\\]+|\\[\s\S])*)/
 const escapedCharRegex = /\\([\s\S])/g
 
 // The names never match at the end of a longer one, such as `x-max-age`.
-const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?(\d+)/i
-const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?(\d+)/i
+const sharedMaxAgeRegex = /(?<![\w-])s-maxage\s*=\s*"?([^\s,;"]*)/i
+const maxAgeRegex = /(?<![\w-])max-age\s*=\s*"?([^\s,;"]*)/i
+// A `no-cache` that names header fields limits only those fields, not the response.
+const noReuseRegex = /(?<![\w-])(?:no-store(?![\w-])|no-cache(?![\w-]|\s*=\s*[\w"]))/i
+// A quoted string other than a number, such as the fields of `private="Set-Cookie"`. One left open
+// takes the rest.
+const quotedArgumentRegex = /=\s*"(?!\d+")(?:[^"\\]+|\\[\s\S])*"?/g
+const positiveIntegerRegex = /^0*[1-9]\d*$/
 // Some servers leave out the separator, as in `text/xmlcharset=gbk`.
 const charsetRegex = /(?<!-)charset=["']?([^\s,;"']+)/i
 
@@ -40,6 +46,10 @@ const rawByteRegex = /[\x80-\xff]/g
 // The timestamp of September 2001. A smaller number is a delay, not a time.
 const minTimestampSeconds = 1_000_000_000
 const minTimestampMilliseconds = 1_000_000_000_000
+
+// A larger number of seconds counts as this one.
+// See: https://www.rfc-editor.org/rfc/rfc9111#section-1.2.2.
+const maxDeltaSeconds = 2_147_483_648
 
 // The value of the first parameter with the name, unquoted.
 const getParameter = (text: string, name: string): string | undefined => {
@@ -67,11 +77,11 @@ const readNumber = (value: Nullish<string>, regex: RegExp): number | undefined =
   }
 }
 
-const readMaxAge = (value: Nullish<string>, regex: RegExp): number | undefined => {
-  const seconds = readNumber(value, regex)
+const readMaxAge = (value: string, regex: RegExp): number | undefined => {
+  const seconds = regex.exec(value)?.[1]
 
-  if (seconds) {
-    return seconds
+  if (seconds && positiveIntegerRegex.test(seconds)) {
+    return Math.min(Number(seconds), maxDeltaSeconds)
   }
 }
 
@@ -151,10 +161,17 @@ export const parseRetryAfter = (
   }
 }
 
-// Seconds a Cache-Control header lets a shared cache keep the response: s-maxage, else max-age.
-// See: https://www.rfc-editor.org/rfc/rfc9111#section-5.2.2.10.
+// Seconds a Cache-Control header lets a shared cache reuse the response: s-maxage, else max-age,
+// and none under no-store or no-cache. A directive sent twice counts by its first value.
+// See: https://www.rfc-editor.org/rfc/rfc9111#section-4.2.1.
 export const parseCacheMaxAge = (value: Nullish<string>): number | undefined => {
-  return readMaxAge(value, sharedMaxAgeRegex) ?? readMaxAge(value, maxAgeRegex)
+  const directives = value?.replace(quotedArgumentRegex, '=""')
+
+  if (!directives || noReuseRegex.test(directives)) {
+    return
+  }
+
+  return readMaxAge(directives, sharedMaxAgeRegex) ?? readMaxAge(directives, maxAgeRegex)
 }
 
 // Seconds until the rate limit window opens again.
