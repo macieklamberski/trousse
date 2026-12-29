@@ -2393,6 +2393,28 @@ describe('fixMalformedScheme', () => {
     expect(fixMalformedScheme(value)).toBe(expected)
   })
 
+  const dotsBeforeUrlCases: Array<[string, string]> = [
+    ['http://./https://example.com/feed', 'https://example.com/feed'],
+    ['http://../http://example.com/a', 'http://example.com/a'],
+  ]
+
+  it.each(dotsBeforeUrlCases)('should read the full url behind dots (%s)', (value, expected) => {
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
+  const mistypedInnerSchemeUrls: Array<string> = [
+    'http://htt://example.com/feed',
+    'http://htt: //example.com/feed',
+    'http://htt:\\\\example.com/feed',
+    'http://htt:://example.com/feed',
+  ]
+
+  it.each(mistypedInnerSchemeUrls)('should drop a mistyped inner scheme (%s)', (value) => {
+    const expected = 'http://example.com/feed'
+
+    expect(fixMalformedScheme(value)).toBe(expected)
+  })
+
   const wwwHostUrls: Array<string> = [
     'http://www/feed',
     'https://www/wiki/start',
@@ -4317,6 +4339,19 @@ describe('repairUrl', () => {
     'should keep a relative file on a base that is not http (%s on %s)',
     (value, baseUrl) => {
       expect(repairUrl(value, baseUrl)).toBe(value)
+    },
+  )
+
+  const nonHttpBaseHostCases: Array<[string, string, string]> = [
+    ['//cdn.example.com/a.jpg', 'file:///srv/site/index.html', 'https://cdn.example.com/a.jpg'],
+    ['//cdn.example.com/a.jpg', 'ftp://example.com/pub/', 'https://cdn.example.com/a.jpg'],
+    ['localhost:8080/feed', 'localhost:8080/index', 'https://localhost:8080/feed'],
+  ]
+
+  it.each(nonHttpBaseHostCases)(
+    'should add the scheme to a host on a base that is not http (%s on %s)',
+    (value, baseUrl, expected) => {
+      expect(repairUrl(value, baseUrl)).toBe(expected)
     },
   )
 
@@ -6595,6 +6630,19 @@ describe('normalizeUrl', () => {
       },
     )
 
+    const sortedQuestionMarkUrls: Array<string> = [
+      'https://example.com/feed?%3Ff=2&0=1',
+      'https://example.com/feed?0=1&%3Ff=2',
+      'https://example.com/feed?0=1&?f=2',
+    ]
+
+    it.each(sortedQuestionMarkUrls)('should give one key in any order (%s)', (value) => {
+      const options: NormalizeOptions = { normalizeEncoding: true, sortQueryParams: true }
+      const expected = 'https://example.com/feed?0=1&?f=2'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
+    })
+
     it('should strip a parameter behind a doubled question mark', () => {
       const value = 'https://example.com/feed??utm_source=x&id=5'
       const options: NormalizeOptions = { stripQueryParams: ['utm_source'] }
@@ -6623,6 +6671,14 @@ describe('normalizeUrl', () => {
       const options: NormalizeOptions = { normalizeEncoding: true }
 
       expect(normalizeUrl(value, options)).toBe(value)
+    })
+
+    it('should decode a digit that builds no escape', () => {
+      const value = 'https://example.com/50%%32off'
+      const options: NormalizeOptions = { normalizeEncoding: true }
+      const expected = 'https://example.com/50%2off'
+
+      expect(normalizeUrl(value, options)).toBe(expected)
     })
   })
 

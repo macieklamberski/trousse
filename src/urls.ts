@@ -712,6 +712,7 @@ export const getFragmentParams = (
 const queryValueEscapeRegex = /[&#%+\s]/g
 const queryNameEscapeRegex = /[&#%+=\s]/g
 const openingQuestionMarkRegex = /^\?/
+const escapedOpeningQuestionMarkRegex = /^%3F/
 
 // A query reader drops a `?` that opens the text, so a name starting with one would lose it.
 const escapeOpeningQuestionMark = (query: string): string => {
@@ -845,7 +846,8 @@ const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
 
 // A URL with a port or only dots where its host belongs, as `http://:8080/feed` and
 // `https:///./tags`. Without the separator, the port or the first folder would read as the host.
-const missingHostRegex = /^https?:\/{2,}(?:\.+|:\d+)(?:[/?#]|$)/i
+// Dots before a full URL, as in `http://./https://example.com`, leave that URL as the one reading.
+const missingHostRegex = /^https?:\/{2,}(?:\.+(?!\/+[htps]{2,7}:\/\/)|:\d+)(?:[/?#]|$)/i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
@@ -898,10 +900,13 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 // stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
+// A colon and two slashes, also mistyped as `: //`, `:://` or `:\\\\`.
+const doubleSlashSeparatorRegex = /^\.*:[:;\s=.]*[\\/]\s*[\\/]/
+
 // Inside a URL, a token without both `t` and `p` is a scheme only before `://`. In `http://hp:/x` the
 // colon is the empty port of the host `hp`, and in `http://hp/::1` it belongs to the path.
 const isInnerSchemeToken = (token: string, separator: string): boolean => {
-  return isSchemeToken(token, '') || separator.startsWith('://')
+  return isSchemeToken(token, '') || doubleSlashSeparatorRegex.test(separator)
 }
 
 // Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
@@ -1577,17 +1582,19 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
     return repairedUrl
   }
 
-  // With a base, `//host` and a relative path resolve against it. A reference the base leaves on
-  // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
+  // With a base, `//host` and a relative path resolve against it. A reference left on another scheme
+  // is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme. A relative path
+  // names no host, so `feed.xml` on a `file:` base stays.
   const resolved = parseUrl(repairedUrl, baseUrl)
+  const hasOwnHost = ownHostRegex.test(stripUrlIgnorableChars(repairedUrl))
 
-  if (resolved && !isHttpUrl(resolved) && resolved.protocol !== parseUrl(baseUrl)?.protocol) {
+  if (resolved && !isHttpUrl(resolved) && (hasOwnHost || parseUrl(repairedUrl))) {
     return addMissingScheme(repairedUrl)
   }
 
   // The parser takes the scheme from the base and any run of slashes, so the host of `//=example.com`
   // and `///example.com,` is read for junk only after the join.
-  if (resolved && ownHostRegex.test(stripUrlIgnorableChars(repairedUrl))) {
+  if (resolved && hasOwnHost) {
     const joinedUrl = resolved.href
     const repairedJoinedUrl = applyRepairs(joinedUrl)
 
@@ -1657,8 +1664,9 @@ export const collapseSlashRuns = (url: string): string => {
   return normalizeUrl(url, { collapseSlashes: true })
 }
 
-// An escaped hex digit behind a stray `%` or `%4`, which would form a new escape with it once decoded.
-const joiningEscapePattern = String.raw`(?<=%[\da-f]?)%(?:3\d|[46][1-6])`
+// An escaped hex digit that would form a new escape once decoded, as in `%4%31` or `%%341`.
+const escapedHexDigit = '%(?:3\\d|[46][1-6])'
+const joiningEscapePattern = `(?:(?<=%[\\da-f])${escapedHexDigit}|(?<=%)${escapedHexDigit}(?=[\\da-f]|${escapedHexDigit}))`
 
 const joiningEscapeRegex = /* @__PURE__ */ new RegExp(`(${joiningEscapePattern})`, 'gi')
 
@@ -1906,7 +1914,13 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   // separator is worth splitting. Empty pairs go out first, or they sort ahead of everything and
   // turn `?b=1&` into `?&b=1`.
   if (options.sortQueryParams && parsed.search.includes('&')) {
-    const pairs = splitQuery(parsed.search).filter(Boolean)
+    let pairs = splitQuery(parsed.search).filter(Boolean)
+
+    // Only the first name escapes its opening `?`, and sorting can move that pair.
+    if (options.normalizeEncoding) {
+      pairs = pairs.map((pair) => pair.replace(escapedOpeningQuestionMarkRegex, '?'))
+    }
+
     const query = escapeOpeningQuestionMark(pairs.sort(compareQueryPairs).join('&'))
 
     if (`?${query}` !== parsed.search) {
