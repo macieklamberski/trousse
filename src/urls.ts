@@ -713,6 +713,11 @@ const queryValueEscapeRegex = /[&#%+\s]/g
 const queryNameEscapeRegex = /[&#%+=\s]/g
 const openingQuestionMarkRegex = /^\?/
 
+// A query reader drops a `?` that opens the text, so a name starting with one would lose it.
+const escapeOpeningQuestionMark = (query: string): string => {
+  return query.replace(openingQuestionMarkRegex, '%3F')
+}
+
 // A value of `true` writes the name alone, a flag such as `?xml` that `hasQueryParam` reads.
 type QueryValue = string | number | true
 
@@ -740,8 +745,7 @@ const composePairs = (params: Record<string, QueryValue> | undefined): string =>
     pairs.push(`${escapeName(name)}=${escapeValue(text)}`)
   }
 
-  // A query reader drops a `?` that opens the text, so a name starting with one would lose it.
-  return pairs.join('&').replace(openingQuestionMarkRegex, '%3F')
+  return escapeOpeningQuestionMark(pairs.join('&'))
 }
 
 // Name and value pairs joined into a query ready to append, or an empty string for none. A pair
@@ -765,18 +769,22 @@ export const composeFragment = (params?: Record<string, QueryValue>): string => 
 // string for none. Each pair stays as written, so a repeated name and a bracketed one such as
 // `size[w]` come back unchanged.
 export const filterQuery = (url: URL, isKept: (name: string) => boolean): string => {
-  const pairs = url.search
-    .slice(1)
-    .split('&')
-    .filter((pair, index) => {
-      const named = index === 0 ? dropOpeningQuestionMark(pair) : pair
-      const separator = named.indexOf('=')
-      const name = decodeFormPart(separator === -1 ? named : named.slice(0, separator))
+  const pairs = url.search.slice(1).split('&')
+  const keptPairs = pairs.filter((pair, index) => {
+    const named = index === 0 ? dropOpeningQuestionMark(pair) : pair
+    const separator = named.indexOf('=')
+    const name = decodeFormPart(separator === -1 ? named : named.slice(0, separator))
 
-      return !!name && isKept(name)
-    })
+    return !!name && isKept(name)
+  })
 
-  return pairs.length > 0 ? `?${pairs.join('&')}` : ''
+  if (keptPairs.length === 0) {
+    return ''
+  }
+
+  const query = keptPairs.join('&')
+
+  return `?${keptPairs[0] === pairs[0] ? query : escapeOpeningQuestionMark(query)}`
 }
 
 // Keyed by the array itself, so an array changed after its first use keeps its old set.
@@ -827,12 +835,17 @@ const portRegex = /^\d+(?:[/?#]|$)/
 
 // A bare `www.` host with a colon and no port, as in `www.example.com:/ep.mp3`. A dotted name
 // without `www.` stays, since an app scheme such as `com.example.app:/callback` reads the same.
-const wwwEmptyPortRegex = /^(www\.[^/?#:@]+):(?=[/?#]|$)/i
+// `www.https://example.com` names no host: the text before its colon ends in a scheme.
+const wwwEmptyPortRegex = /^(www\.(?!https?:\/\/)[^/?#:@]+):(?=[/?#]|$)/i
 const schemeColonRegex = /^[^/]*:/
 // Ends the scheme and the host, so a colon or a dot behind it belongs to the path or the query.
 const hostEndRegex = /[/?#]/
 const escapedHostEndRegex = /%(?:2F|3F|23)/i
 const missingColonSchemeRegex = /^https?[;\s=.\\]*\/\//i
+
+// A URL with a port or only dots where its host belongs, as `http://:8080/feed` and
+// `https:///./tags`. Without the separator, the port or the first folder would read as the host.
+const missingHostRegex = /^https?:\/{2,}(?:\.+|:\d+)(?:[/?#]|$)/i
 
 // Fast path: valid http(s):// followed by hostname char (excludes lone 'w' to avoid partial 'www').
 const validUrlRegex = /^https?:\/\/(?:www\.|[a-vx-z0-9])/i
@@ -850,20 +863,24 @@ const separatorChar = String.raw`(?:[:;\s=.\\/]|%20|%c2%a0)`
 // `/hp/support` is not `hp://support`. That separator needs a colon or at least two characters.
 const leadingSchemeSeparator = String.raw`\.*(?::${separatorChar}*|[;\s=\\/]${separatorChar}+)`
 
+// A `www` with a slash for its dot, as in `http://www/example.com`, is followed by a dotted name.
+// Without one, `www` is the whole host, as in `http://www/wiki`.
+const misplacedWwwPattern = String.raw`www(?:\.|/(?=[./]*[^./?#\\][^/?#\\]*\.))[./]*`
+
 // Doubled/nested scheme pattern - captures the INNER scheme which takes precedence.
 // Matches: http:http://, https:https://, http://https//, htp://ttps://, etc. An inner match
 // followed by `:` and a digit is a host with a port, as in `http://tps:8080`, and one followed by
 // an `@` before any `/?#\` is part of a username, as in `https://http:secret@host` or
 // `https://http=user@host`. Both are skipped.
 const doubledSchemeRegex = /* @__PURE__ */ new RegExp(
-  String.raw`^\/?[htps]{2,7}${leadingSchemeSeparator}([htps]{2,7})(?!:\d|[^/?#\\]*@)(${schemeSeparator})(www[./]+)?`,
+  String.raw`^\/?[htps]{2,7}${leadingSchemeSeparator}([htps]{2,7})(?!:\d|[^/?#\\]*@)(${schemeSeparator})(${misplacedWwwPattern})?`,
   'i',
 )
 
 // Single malformed scheme pattern - for typos, wrong separators, etc. Must start with h (or /h)
 // to be HTTP-like. Allows colons within letters (http:s//).
 const singleMalformedRegex = /* @__PURE__ */ new RegExp(
-  String.raw`^\/?(h[htps():]{1,10}|t{1,2}ps?)(${leadingSchemeSeparator})(www[./]+)?`,
+  String.raw`^\/?(h[htps():]{1,10}|t{1,2}ps?)(${leadingSchemeSeparator})(${misplacedWwwPattern})?`,
   'i',
 )
 
@@ -881,10 +898,20 @@ const isSchemeToken = (token: string, separator: string): boolean => {
 // stays as written.
 const brokenSlashEscapeRegex = /^[^/]*\/[,.]/
 
+// Inside a URL, a token without both `t` and `p` is a scheme only before `://`. In `http://hp:/x` the
+// colon is the empty port of the host `hp`, and in `http://hp/::1` it belongs to the path.
+const isInnerSchemeToken = (token: string, separator: string): boolean => {
+  return isSchemeToken(token, '') || separator.startsWith('://')
+}
+
 // Repairs a malformed http or https scheme: typos such as `htp://`, a missing, doubled or split
 // colon, wrong separators or extra slashes, a doubled scheme, junk after it, `http(s)://`, and a
 // misplaced `www` or one missing its dot.
 export const fixMalformedScheme = (url: string): string => {
+  if (missingHostRegex.test(url)) {
+    return url
+  }
+
   // Fast path: valid URL without doubled scheme.
   if (validUrlRegex.test(url) && !doubledSchemeRegex.test(url)) {
     return url
@@ -892,7 +919,7 @@ export const fixMalformedScheme = (url: string): string => {
 
   const doubledMatch = doubledSchemeRegex.exec(url)
 
-  if (doubledMatch && isSchemeToken(doubledMatch[1], doubledMatch[2])) {
+  if (doubledMatch && isInnerSchemeToken(doubledMatch[1], doubledMatch[2])) {
     const inner = doubledMatch[1]
     const www = doubledMatch[3]
     const rest = url.slice(doubledMatch[0].length)
@@ -1554,7 +1581,7 @@ const applyRepairs: RepairUrlFn = (url, baseUrl) => {
   // another scheme is missing its own, as `localhost:8080/feed` reads as the `localhost:` scheme.
   const resolved = parseUrl(repairedUrl, baseUrl)
 
-  if (resolved && !isHttpUrl(resolved)) {
+  if (resolved && !isHttpUrl(resolved) && resolved.protocol !== parseUrl(baseUrl)?.protocol) {
     return addMissingScheme(repairedUrl)
   }
 
@@ -1630,11 +1657,22 @@ export const collapseSlashRuns = (url: string): string => {
   return normalizeUrl(url, { collapseSlashes: true })
 }
 
+// An escaped hex digit behind a stray `%` or `%4`, which would form a new escape with it once decoded.
+const joiningEscapePattern = String.raw`(?<=%[\da-f]?)%(?:3\d|[46][1-6])`
+
+const joiningEscapeRegex = /* @__PURE__ */ new RegExp(`(${joiningEscapePattern})`, 'gi')
+
 // The escapes that hold a query's shape stay escaped: a pair separator, the `;` a legacy server
 // also splits pairs on, a fragment start, a percent and a plus, and in a name the `=` that would
 // end it.
-const valueShapeEscapeRegex = /(%(?:26|23|25|2B|3B))/gi
-const nameShapeEscapeRegex = /(%(?:26|23|25|2B|3B|3D))/gi
+const valueShapeEscapeRegex = /* @__PURE__ */ new RegExp(
+  `(%(?:26|23|25|2B|3B)|${joiningEscapePattern})`,
+  'gi',
+)
+const nameShapeEscapeRegex = /* @__PURE__ */ new RegExp(
+  `(%(?:26|23|25|2B|3B|3D)|${joiningEscapePattern})`,
+  'gi',
+)
 
 const decodeQueryPart = (part: string, shapeRegex: RegExp): string => {
   return part
@@ -1667,8 +1705,9 @@ const canonicalizeQuery = (search: string): string => {
 
       return `${name}=${value}`
     })
+  const query = pairs.join('&')
 
-  return `?${pairs.join('&')}`
+  return `?${search.startsWith('??') ? query : escapeOpeningQuestionMark(query)}`
 }
 
 const decodeAndNormalizeEncoding = (value: string): string => {
@@ -1677,17 +1716,24 @@ const decodeAndNormalizeEncoding = (value: string): string => {
   }
 
   // Decodes unnecessarily percent-encoded characters and normalizes encoding to uppercase.
-  return value.replace(percentEscapeRegex, (hex) => {
-    const charCode = Number.parseInt(hex.slice(1), 16)
-    const char = String.fromCharCode(charCode)
+  const decodeChunk = (chunk: string): string => {
+    return chunk.replace(percentEscapeRegex, (hex) => {
+      const charCode = Number.parseInt(hex.slice(1), 16)
+      const char = String.fromCharCode(charCode)
 
-    if (unreservedCharsRegex.test(char)) {
-      return char
-    }
+      if (unreservedCharsRegex.test(char)) {
+        return char
+      }
 
-    // Keep encoded but normalize to uppercase.
-    return hex.toUpperCase()
-  })
+      // Keep encoded but normalize to uppercase.
+      return hex.toUpperCase()
+    })
+  }
+
+  return value
+    .split(joiningEscapeRegex)
+    .map((chunk, index) => (index % 2 ? chunk.toUpperCase() : decodeChunk(chunk)))
+    .join('')
 }
 
 // Applies the form-urlencoded rules for a key or value by hand. `new URLSearchParams(pair)` turns
@@ -1740,10 +1786,8 @@ const compareQueryPairs = (a: string, b: string): number => {
   return 0
 }
 
-// Writing search back drops one leading `?`, so a query starting with one is written even when
-// the text matches.
-const isSameQuery = (query: string, search: string): boolean => {
-  return !query.startsWith('?') && `?${query}` === search
+const splitQuery = (search: string): Array<string> => {
+  return dropOpeningQuestionMark(search.slice(1)).split('&')
 }
 
 // Lowercases the literal characters of a pair while leaving percent escapes alone, so the raw
@@ -1833,7 +1877,7 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   // literally, like `?/feeds/atom10.xml`, would come back as `?%2Ffeeds%2Fatom10.xml=` and stop
   // resolving to the feed.
   if (parsed.search && (options.stripQueryParams || options.lowercaseQuery)) {
-    let pairs = parsed.search.slice(1).split('&')
+    let pairs = splitQuery(parsed.search)
 
     // Remove tracking/specified parameters, a list matching case-insensitively. An empty pair goes
     // too, or a stripped `?a=1&utm_source=x&` would keep a separator `?a=1` lacks.
@@ -1851,9 +1895,9 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
       pairs = pairs.map(lowercaseQueryPair)
     }
 
-    const query = pairs.join('&')
+    const query = escapeOpeningQuestionMark(pairs.join('&'))
 
-    if (!isSameQuery(query, parsed.search)) {
+    if (`?${query}` !== parsed.search) {
       parsed.search = query
     }
   }
@@ -1862,10 +1906,10 @@ export const normalizeUrl = (url: string, options: NormalizeOptions): string => 
   // separator is worth splitting. Empty pairs go out first, or they sort ahead of everything and
   // turn `?b=1&` into `?&b=1`.
   if (options.sortQueryParams && parsed.search.includes('&')) {
-    const pairs = parsed.search.slice(1).split('&').filter(Boolean)
-    const query = pairs.sort(compareQueryPairs).join('&')
+    const pairs = splitQuery(parsed.search).filter(Boolean)
+    const query = escapeOpeningQuestionMark(pairs.sort(compareQueryPairs).join('&'))
 
-    if (!isSameQuery(query, parsed.search)) {
+    if (`?${query}` !== parsed.search) {
       parsed.search = query
     }
   }
