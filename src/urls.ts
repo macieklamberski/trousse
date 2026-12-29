@@ -1675,13 +1675,13 @@ const joiningEscapeRegex = /* @__PURE__ */ new RegExp(`(${joiningEscapePattern})
 
 // The escapes that hold a query's shape stay escaped: a pair separator, the `;` a legacy server
 // also splits pairs on, a fragment start, a percent and a plus, and in a name the `=` that would
-// end it.
+// end it. So do a tab and a line break, since the url parser drops a raw one.
 const valueShapeEscapeRegex = /* @__PURE__ */ new RegExp(
-  `(%(?:26|23|25|2B|3B)|${joiningEscapePattern})`,
+  `(%(?:09|0A|0D|26|23|25|2B|3B)|${joiningEscapePattern})`,
   'gi',
 )
 const nameShapeEscapeRegex = /* @__PURE__ */ new RegExp(
-  `(%(?:26|23|25|2B|3B|3D)|${joiningEscapePattern})`,
+  `(%(?:09|0A|0D|26|23|25|2B|3B|3D)|${joiningEscapePattern})`,
   'gi',
 )
 

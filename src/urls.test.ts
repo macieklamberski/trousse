@@ -6950,6 +6950,44 @@ describe('normalizeUrl', () => {
       expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
     })
 
+    it('should keep an encoded line break in a query value', () => {
+      const value = 'https://example.com/feed?tag=north%0D%0Asouth'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should keep an encoded tab in a query value', () => {
+      const value = 'https://example.com/feed?tag=north%09south'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should keep an encoded line break in a query name', () => {
+      const value = 'https://example.com/feed?north%0Asouth=1'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should uppercase the hex of an encoded line break in a query', () => {
+      const value = 'https://example.com/feed?tag=north%0d%0asouth'
+      const expected = 'https://example.com/feed?tag=north%0D%0Asouth'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
+    it('should keep an encoded tab and line break in the path', () => {
+      const value = 'https://example.com/north%09south%0D%0Aeast/feed'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(value)
+    })
+
+    it('should drop a raw tab and line break from the path and the query', () => {
+      const value = 'https://example.com/no\trth/feed?tag=so\r\nuth'
+      const expected = 'https://example.com/north/feed?tag=south'
+
+      expect(normalizeUrl(value, { normalizeEncoding: true })).toBe(expected)
+    })
+
     it('should keep an empty value, a bare name and repeated names in their order', () => {
       const value = 'https://example.com/feed?a=&b&c=1&c=2'
 
