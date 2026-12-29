@@ -88,6 +88,7 @@ export {
 } from '../mimes.js'
 export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
 export { callQuietly, ignoreSettlement } from '../promises.js'
+export { fetchWithRedirects, getKeptUrl } from '../redirects.js'
 export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
 export type { CacheControl, HeaderLink } from '../types/headers.js'
@@ -123,6 +124,12 @@ export type {
   TrimPredicate,
 } from '../types/objects.js'
 export type { MaybePromise } from '../types/promises.js'
+export type {
+  FetchWithRedirectsOptions,
+  FetchWithRedirectsResult,
+  Redirect,
+  RedirectedResponse,
+} from '../types/redirects.js'
 export type {
   HostPattern,
   NormalizeOptions,

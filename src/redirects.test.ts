@@ -1,0 +1,346 @@
+import { afterAll, beforeEach, describe, expect, it, spyOn } from 'bun:test'
+import { fetchWithRedirects, getKeptUrl } from './redirects.js'
+import type { FetchWithRedirectsResult, RedirectedResponse } from './types/redirects.js'
+
+describe('getKeptUrl', () => {
+  it('should return the requested url with its fragment when nothing redirected', () => {
+    const value: RedirectedResponse = { url: 'https://example.com/icons.svg', redirects: [] }
+    const expected = 'https://example.com/icons.svg#light'
+
+    expect(getKeptUrl('https://example.com/icons.svg#light', value)).toBe(expected)
+  })
+
+  const permanentStatuses = [301, 308]
+
+  it.each(permanentStatuses)('should return the final url after %d', (status) => {
+    const value: RedirectedResponse = {
+      url: 'https://example.com/new',
+      redirects: [{ url: 'https://example.com/old', status }],
+    }
+    const expected = 'https://example.com/new'
+
+    expect(getKeptUrl('https://example.com/old', value)).toBe(expected)
+  })
+
+  const temporaryStatuses = [302, 303, 307]
+
+  it.each(temporaryStatuses)('should return the requested url after %d', (status) => {
+    const value: RedirectedResponse = {
+      url: 'https://cdn.example.net/feed',
+      redirects: [{ url: 'https://example.com/feed', status }],
+    }
+    const expected = 'https://example.com/feed'
+
+    expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
+  })
+
+  it('should return the url a permanent redirect led to before a temporary one', () => {
+    const value: RedirectedResponse = {
+      url: 'https://cdn.example.net/feed',
+      redirects: [
+        { url: 'http://example.com/feed', status: 301 },
+        { url: 'https://example.com/feed', status: 302 },
+      ],
+    }
+    const expected = 'https://example.com/feed'
+
+    expect(getKeptUrl('http://example.com/feed', value)).toBe(expected)
+  })
+
+  it('should return the url before a temporary redirect that a permanent one follows', () => {
+    const value: RedirectedResponse = {
+      url: 'https://cdn.example.net/new',
+      redirects: [
+        { url: 'https://example.com/feed', status: 302 },
+        { url: 'https://cdn.example.net/old', status: 301 },
+      ],
+    }
+    const expected = 'https://example.com/feed'
+
+    expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
+  })
+
+  it('should return the requested url with its fragment when the response has no list', () => {
+    const value: RedirectedResponse = { url: 'https://example.com/icons.svg' }
+    const expected = 'https://example.com/icons.svg#light'
+
+    expect(getKeptUrl('https://example.com/icons.svg#light', value)).toBe(expected)
+  })
+
+  it('should return the final url when it differs and the list is empty', () => {
+    const value: RedirectedResponse = { url: 'https://example.com/feed.xml', redirects: [] }
+    const expected = 'https://example.com/feed.xml'
+
+    expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
+  })
+
+  it('should return the final url when the requested one does not parse', () => {
+    const value: RedirectedResponse = { url: 'https://example.com/feed', redirects: [] }
+    const expected = 'https://example.com/feed'
+
+    expect(getKeptUrl('/feed', value)).toBe(expected)
+  })
+
+  it('should return the final url when the response lists no redirects', () => {
+    const value: RedirectedResponse = { url: 'https://cdn.example.net/feed' }
+    const expected = 'https://cdn.example.net/feed'
+
+    expect(getKeptUrl('https://example.com/feed', value)).toBe(expected)
+  })
+})
+
+describe('fetchWithRedirects', () => {
+  type MockResponse = Pick<Response, 'headers' | 'url' | 'status' | 'type'>
+  type FetchMock = (url: string, options?: RequestInit) => Response
+
+  const messages = {
+    tooManyRedirects: 'Too many redirects from {{url}}',
+    redirectToNonHttpUrl: 'Redirect to a non-HTTP URL from {{url}}',
+  }
+  const fetchSpy = spyOn(globalThis, 'fetch')
+
+  const createMockResponse = (partial: Partial<MockResponse>): Response => {
+    const response: MockResponse = {
+      headers: partial.headers ?? new Headers(),
+      url: partial.url ?? '',
+      status: partial.status ?? 200,
+      type: partial.type ?? 'basic',
+    }
+
+    // @ts-expect-error: This is for testing purposes.
+    return response
+  }
+
+  const mockFetch = (implementation: FetchMock): void => {
+    // @ts-expect-error: This is for testing purposes.
+    fetchSpy.mockImplementation(implementation)
+  }
+
+  const mockRedirect = (status: number, location: string): Array<RequestInit | undefined> => {
+    const capturedOptions: Array<RequestInit | undefined> = []
+
+    mockFetch((url, options) => {
+      capturedOptions.push(options && { ...options, headers: new Headers(options.headers) })
+
+      if (capturedOptions.length === 1) {
+        return createMockResponse({ url, status, headers: new Headers({ location }) })
+      }
+
+      return createMockResponse({ url })
+    })
+
+    return capturedOptions
+  }
+
+  beforeEach(() => fetchSpy.mockReset())
+  afterAll(() => fetchSpy.mockRestore())
+
+  it('should send a GET and list no redirects when the server answers at once', async () => {
+    const response = createMockResponse({ url: 'https://example.com/feed' })
+    mockFetch(() => response)
+    const value = 'https://example.com/feed'
+    const expected: FetchWithRedirectsResult = { response, redirects: [] }
+    const expectedOptions: RequestInit = {
+      method: 'GET',
+      headers: expect.any(Headers),
+      redirect: 'manual',
+    }
+
+    expect(await fetchWithRedirects(value, { messages })).toEqual(expected)
+    expect(fetchSpy).toHaveBeenCalledWith(value, expectedOptions)
+  })
+
+  it('should send the method, headers, body and signal of the caller', async () => {
+    const capturedOptions = mockRedirect(200, '/unused')
+    const { signal } = new AbortController()
+
+    await fetchWithRedirects('https://example.com/api', {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+      body: '{"key":"value"}',
+      signal,
+      messages,
+    })
+
+    const expected: RequestInit = {
+      method: 'POST',
+      headers: new Headers({ accept: 'application/json' }),
+      body: '{"key":"value"}',
+      signal,
+      redirect: 'manual',
+    }
+
+    expect(capturedOptions).toEqual([expected])
+  })
+
+  it('should leave the headers of the caller as they are', async () => {
+    mockRedirect(301, 'https://example.org/feed')
+    const headers = new Headers({ authorization: 'Bearer token' })
+
+    await fetchWithRedirects('https://example.com/feed', { headers, messages })
+
+    expect(headers.get('authorization')).toBe('Bearer token')
+  })
+
+  it('should list each redirect and resolve a relative location', async () => {
+    const answers: Record<string, Partial<MockResponse>> = {
+      'http://example.com/rss': {
+        status: 301,
+        headers: new Headers({ location: 'https://example.com/rss' }),
+      },
+      'https://example.com/rss': { status: 302, headers: new Headers({ location: '/feed.xml' }) },
+    }
+    mockFetch((url) => createMockResponse({ url, ...answers[url] }))
+    const value = 'http://example.com/rss'
+    const expected = [
+      { url: 'http://example.com/rss', status: 301 },
+      { url: 'https://example.com/rss', status: 302 },
+    ]
+    const { response, redirects } = await fetchWithRedirects(value, { messages })
+
+    expect(response.url).toBe('https://example.com/feed.xml')
+    expect(redirects).toEqual(expected)
+  })
+
+  it('should return a redirect status without a location as the answer', async () => {
+    const response = createMockResponse({ url: 'https://example.com/feed', status: 302 })
+    mockFetch(() => response)
+    const value = 'https://example.com/feed'
+    const expected: FetchWithRedirectsResult = { response, redirects: [] }
+
+    expect(await fetchWithRedirects(value, { messages })).toEqual(expected)
+  })
+
+  it('should repeat the request without a list when a browser hides the redirect', async () => {
+    const response = createMockResponse({ url: 'https://example.com/feed.xml' })
+    mockFetch((url, options) => {
+      return options?.redirect === 'manual'
+        ? createMockResponse({ url, status: 0, type: 'opaqueredirect' })
+        : response
+    })
+    const value = 'http://example.com/rss'
+    const expected: FetchWithRedirectsResult = { response }
+
+    expect(await fetchWithRedirects(value, { messages })).toEqual(expected)
+  })
+
+  const postToGetStatuses = [301, 302, 303]
+
+  it.each(postToGetStatuses)(
+    'should switch POST to GET without its body after %d',
+    async (status) => {
+      const capturedOptions = mockRedirect(status, 'https://example.com/result')
+
+      await fetchWithRedirects('https://example.com/api', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: '{"key":"value"}',
+        messages,
+      })
+
+      const expected: RequestInit = {
+        method: 'GET',
+        headers: new Headers({ accept: 'application/json' }),
+        redirect: 'manual',
+      }
+
+      expect(capturedOptions[1]).toEqual(expected)
+    },
+  )
+
+  it('should keep HEAD through 303', async () => {
+    const capturedOptions = mockRedirect(303, 'https://example.com/result')
+
+    await fetchWithRedirects('https://example.com/feed', { method: 'HEAD', messages })
+
+    expect(capturedOptions[1]?.method).toBe('HEAD')
+  })
+
+  const keptMethodStatuses = [307, 308]
+
+  it.each(keptMethodStatuses)('should keep POST and its body through %d', async (status) => {
+    const capturedOptions = mockRedirect(status, 'https://example.com/api/v2')
+
+    await fetchWithRedirects('https://example.com/api', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"key":"value"}',
+      messages,
+    })
+
+    const expected: RequestInit = {
+      method: 'POST',
+      headers: new Headers({ 'content-type': 'application/json' }),
+      body: '{"key":"value"}',
+      redirect: 'manual',
+    }
+
+    expect(capturedOptions[1]).toEqual(expected)
+  })
+
+  it('should drop credentials when a redirect changes origin', async () => {
+    const capturedOptions = mockRedirect(301, 'https://example.org/feed')
+
+    await fetchWithRedirects('https://example.com/feed', {
+      headers: {
+        Accept: 'application/rss+xml',
+        Authorization: 'Bearer token',
+        Cookie: 'session=1',
+        'Proxy-Authorization': 'Basic cHJveHk6c2VjcmV0',
+      },
+      messages,
+    })
+
+    const headers = Object.fromEntries(new Headers(capturedOptions[1]?.headers))
+    const expected = { accept: 'application/rss+xml' }
+
+    expect(headers).toEqual(expected)
+  })
+
+  it('should keep credentials when a redirect stays on the same origin', async () => {
+    const capturedOptions = mockRedirect(301, 'https://example.com/rss')
+
+    await fetchWithRedirects('https://example.com/feed', {
+      headers: { Authorization: 'Bearer token' },
+      messages,
+    })
+
+    const headers = Object.fromEntries(new Headers(capturedOptions[1]?.headers))
+    const expected = { authorization: 'Bearer token' }
+
+    expect(headers).toEqual(expected)
+  })
+
+  const refusedLocations = [
+    'data:application/rss+xml,<rss></rss>',
+    'file:///etc/passwd',
+    'http://[',
+  ]
+
+  it.each(refusedLocations)(
+    'should throw the message of the caller for a redirect to %s',
+    async (location) => {
+      mockRedirect(302, location)
+      const throwing = () => fetchWithRedirects('https://example.com/feed', { messages })
+      const expected = 'Redirect to a non-HTTP URL from https://example.com/feed'
+
+      await expect(throwing()).rejects.toThrow(expected)
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('should throw the message of the caller after 20 redirects', async () => {
+    mockFetch((url) => {
+      return createMockResponse({
+        url,
+        status: 302,
+        headers: new Headers({ location: `${url}x` }),
+      })
+    })
+    const throwing = () => fetchWithRedirects('https://example.com/feed', { messages })
+    const expected = 'Too many redirects from https://example.com/feed'
+
+    await expect(throwing()).rejects.toThrow(expected)
+    expect(fetchSpy).toHaveBeenCalledTimes(21)
+  })
+})
