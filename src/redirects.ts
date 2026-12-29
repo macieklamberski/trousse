@@ -23,14 +23,22 @@ const requestBodyHeaders = [
 ]
 const credentialHeaders = ['authorization', 'cookie', 'proxy-authorization']
 
+// The URL with the fragment of the one it came from, unless it has its own.
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.2.
+const inheritFragment = (url: string, sourceUrl: string): string => {
+  if (!url || url.includes('#')) {
+    return url
+  }
+
+  return `${url}${parseUrl(sourceUrl)?.hash ?? ''}`
+}
+
 // The URL to keep after a request: the one before the first temporary redirect, since a client goes
-// on using the URL it asked for, and the new one after permanent redirects. A URL without a fragment
-// inherits the requested one.
-// See: https://www.rfc-editor.org/rfc/rfc9110#section-15.4 and #section-10.2.2.
+// on using the URL it asked for, and the new one after permanent redirects.
+// See: https://www.rfc-editor.org/rfc/rfc9110#section-15.4.
 export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): string => {
   const { url, redirects } = response
   const requestedUrl = parseUrl(requestUrl)
-  const requestedFragment = requestedUrl?.hash ?? ''
   const responseUrl = parseUrl(url)
 
   // Most runtimes report the URL of a response without the fragment the request had.
@@ -47,9 +55,7 @@ export const getKeptUrl = (requestUrl: string, response: RedirectedResponse): st
     return !permanentRedirectStatuses.includes(redirect.status)
   })
 
-  const keptUrl = temporaryRedirect?.url ?? url
-
-  return parseUrl(keptUrl)?.hash === '' ? `${keptUrl}${requestedFragment}` : keptUrl
+  return inheritFragment(temporaryRedirect?.url ?? url, requestUrl)
 }
 
 // Fetch hides the status of every redirect it follows, so they are followed here, by the same rules.
@@ -74,13 +80,16 @@ export const fetchWithRedirects = async (
     if (response.type === 'opaqueredirect') {
       const followedResponse = await fetch(requestUrl, { method, headers, body, signal })
 
-      return { response: followedResponse, url: followedResponse.url }
+      return {
+        response: followedResponse,
+        url: inheritFragment(followedResponse.url, requestUrl),
+      }
     }
 
     const location = response.headers.get('location')
 
     if (!redirectStatuses.includes(response.status) || !location) {
-      return { response, url: requestUrl, redirects }
+      return { response, url: inheritFragment(response.url, requestUrl), redirects }
     }
 
     // Bun rejects the cancel of a broken body, which says nothing about the redirect itself.
@@ -100,11 +109,6 @@ export const fetchWithRedirects = async (
       throw new TypeError(t(messages.redirectToNonHttpUrl, { url }))
     }
 
-    // See: https://www.rfc-editor.org/rfc/rfc9110#section-10.2.2.
-    if (!locationUrl.hash) {
-      locationUrl.hash = parseUrl(requestUrl)?.hash ?? ''
-    }
-
     // Credentials for one origin never reach another.
     if (locationUrl.origin !== getOrigin(requestUrl)) {
       for (const name of credentialHeaders) {
@@ -112,7 +116,7 @@ export const fetchWithRedirects = async (
       }
     }
 
-    requestUrl = locationUrl.href
+    requestUrl = inheritFragment(locationUrl.href, requestUrl)
 
     const isPostToGet = isAnyOf(method, 'POST') && postToGetStatuses.includes(response.status)
 

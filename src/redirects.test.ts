@@ -101,6 +101,16 @@ describe('getKeptUrl', () => {
     expect(getKeptUrl('https://example.com/icons.svg#dark', value)).toBe(expected)
   })
 
+  it('should keep the empty fragment the final url has of its own', () => {
+    const value: RedirectedResponse = {
+      url: 'https://example.com/new/icons.svg#',
+      redirects: [{ url: 'https://example.com/icons.svg', status: 301 }],
+    }
+    const expected = 'https://example.com/new/icons.svg#'
+
+    expect(getKeptUrl('https://example.com/icons.svg#dark', value)).toBe(expected)
+  })
+
   it('should give the requested fragment to the url before a temporary redirect', () => {
     const value: RedirectedResponse = {
       url: 'https://cdn.example.net/icons.svg',
@@ -173,7 +183,8 @@ describe('fetchWithRedirects', () => {
         return createMockResponse({ url, status, headers: new Headers({ location }) })
       }
 
-      return createMockResponse({ url })
+      // Node reports the URL of a response without its fragment.
+      return createMockResponse({ url: url.split('#')[0] })
     })
 
     return capturedOptions
@@ -262,6 +273,15 @@ describe('fetchWithRedirects', () => {
     mockRedirect(301, '/new/icons.svg#night')
     const value = 'https://example.com/icons.svg#dark'
     const expected = 'https://example.com/new/icons.svg#night'
+    const { url } = await fetchWithRedirects(value, { messages })
+
+    expect(url).toBe(expected)
+  })
+
+  it('should return the url of the response when fetch follows redirects anyway', async () => {
+    mockFetch(() => createMockResponse({ url: 'https://example.com/new/icons.svg' }))
+    const value = 'https://example.com/icons.svg#dark'
+    const expected = 'https://example.com/new/icons.svg#dark'
     const { url } = await fetchWithRedirects(value, { messages })
 
     expect(url).toBe(expected)
