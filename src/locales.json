@@ -1,5 +1,7 @@
 {
   "errors": {
-    "urlHookReturnedPromise": "{{hook}} returned a promise, and url hooks must be sync"
+    "urlHookReturnedPromise": "{{hook}} returned a promise, and url hooks must be sync",
+    "tooManyRedirects": "Too many redirects from {{url}}",
+    "redirectToNonHttpUrl": "Redirect to a non-HTTP URL from {{url}}"
   }
 }

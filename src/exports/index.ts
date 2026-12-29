@@ -7,6 +7,7 @@ export {
   coerceSingular,
   coerceString,
 } from '../coercions.js'
+export { createFetchFn, followRedirects, getKeptUrl } from '../fetch.js'
 export {
   archiveExtensions,
   audioExtensions,
@@ -25,6 +26,7 @@ export {
   webVideoExtensions,
 } from '../files.js'
 export {
+  parseCacheControl,
   parseCacheMaxAge,
   parseContentTypeCharset,
   parseLinkHeader,
@@ -89,7 +91,18 @@ export { omit, pick, setKey, toMap, trimObject } from '../objects.js'
 export { callQuietly, ignoreSettlement } from '../promises.js'
 export { collapseWhitespace, trimString } from '../strings.js'
 export { sleep } from '../timers.js'
-export type { HeaderLink } from '../types/headers.js'
+export type {
+  CreateFetchFnOptions,
+  FetchFn,
+  FetchFnOptions,
+  FetchFnRedirect,
+  FetchFnResponse,
+  FollowedResponse,
+  RedirectedResponse,
+  RequestFn,
+  RequestFnInit,
+} from '../types/fetch.js'
+export type { CacheControl, HeaderLink } from '../types/headers.js'
 export type {
   AnswerFor,
   BuiltUrl,
