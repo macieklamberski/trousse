@@ -170,6 +170,7 @@ export {
   getFragmentParamValues,
   getHostname,
   getOrigin,
+  getParentDomains,
   getPathSegments,
   getQueryPairs,
   getQueryParam,

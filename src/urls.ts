@@ -103,10 +103,10 @@ const normalizeDomain = (domain: string): string => {
 // See: https://datatracker.ietf.org/doc/html/rfc1035#section-2.3.4.
 const maxParentDomains = 126
 
-// The domains a hostname is a strict subdomain of, longest first: `b.example.com` and
-// `example.com` for `a.b.example.com`. Only the shortest 126 are kept, so a crafted host of
+// The domains a hostname is a strict subdomain of, longest first: `b.example.com`, `example.com`
+// and `com` for `a.b.example.com`. Only the shortest 126 are kept, so a crafted host of
 // thousands of labels costs one pass, not one pass per label.
-const getParentDomains = (hostname: string): Array<string> => {
+export const getParentDomains = (hostname: string): Array<string> => {
   const dots: Array<number> = []
 
   for (let index = hostname.indexOf('.'); index !== -1; index = hostname.indexOf('.', index + 1)) {

@@ -27,6 +27,7 @@ import {
   getFragmentParamValues,
   getHostname,
   getOrigin,
+  getParentDomains,
   getPathSegments,
   getQueryPairs,
   getQueryParam,
@@ -164,6 +165,29 @@ describe('getOrigin', () => {
   it('should return undefined for an invalid or missing url', () => {
     expect(getOrigin('not a url')).toBeUndefined()
     expect(getOrigin(undefined)).toBeUndefined()
+  })
+})
+
+describe('getParentDomains', () => {
+  it('should return every parent of a hostname, longest first', () => {
+    const value = 'a.b.example.com'
+    const expected = ['b.example.com', 'example.com', 'com']
+
+    expect(getParentDomains(value)).toEqual(expected)
+  })
+
+  it('should return nothing for a hostname of one label', () => {
+    const value = 'localhost'
+
+    expect(getParentDomains(value)).toHaveLength(0)
+  })
+
+  it('should keep the shortest 126 parents of a hostname with more labels', () => {
+    const value = `${'a.'.repeat(200)}example.com`
+    const parents = getParentDomains(value)
+
+    expect(parents).toHaveLength(126)
+    expect(parents.at(-2)).toBe('example.com')
   })
 })
 
