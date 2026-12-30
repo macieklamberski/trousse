@@ -177,14 +177,17 @@ describe('getParentDomains', () => {
   })
 
   it('should return nothing for a hostname of one label', () => {
-    expect(getParentDomains('localhost')).toHaveLength(0)
+    const value = 'localhost'
+
+    expect(getParentDomains(value)).toHaveLength(0)
   })
 
   it('should keep the shortest 126 parents of a hostname with more labels', () => {
-    const value = getParentDomains(`${'a.'.repeat(200)}example.com`)
+    const value = `${'a.'.repeat(200)}example.com`
+    const parents = getParentDomains(value)
 
-    expect(value).toHaveLength(126)
-    expect(value.at(-2)).toBe('example.com')
+    expect(parents).toHaveLength(126)
+    expect(parents.at(-2)).toBe('example.com')
   })
 })
 
